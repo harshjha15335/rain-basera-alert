@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Rain Basera Alert: cold-night shelter tripwire for Delhi. Live temperature, simulated shelters.">
+  <title>Rain Basera Alert · status board</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div id="demo-ribbon" class="ribbon" role="status" hidden>
+    DEMO MODE · timeouts shortened to seconds, cold level may be forced
+  </div>
+  <div id="kill-ribbon" class="ribbon ribbon-kill" role="status" hidden>
+    KILL SWITCH ON · Bedrock skipped, fixed Hindi template in use
+  </div>
+
+  <header class="top">
+    <div>
+      <h1>Rain Basera Alert <span lang="hi">रैन बसेरा</span></h1>
+      <p class="sub">Cold-night shelter tripwire · Delhi</p>
+    </div>
+    <p id="conn" class="conn" aria-live="polite">Loading…</p>
+  </header>
+
+  <main>
+    <section aria-labelledby="weather-h" class="card" id="weather">
+      <h2 id="weather-h">Tonight</h2>
+      <p class="empty">No weather reading yet.</p>
+    </section>
+
+    <section aria-labelledby="zones-h">
+      <h2 id="zones-h" class="section-h">Zones <span class="badge badge-sim">SIMULATED</span></h2>
+      <div id="zones" class="grid"></div>
+    </section>
+
+    <section aria-labelledby="inc-h">
+      <h2 id="inc-h" class="section-h">Incidents</h2>
+      <div id="incidents"><p class="empty">No incidents.</p></div>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <p>
+      <span class="badge badge-live">LIVE</span> Open-Meteo forecast minimum ·
+      <span class="badge badge-derived">DERIVED</span> ERA5 1991–2020 normal ·
+      <span class="badge badge-sim">SIMULATED</span> shelter beds and volunteers
+    </p>
+    <p>Shelter names and bed counts are demo data, not real shelters. The cold-wave level is a
+      single-point approximation of the IMD criteria, not an official IMD declaration.</p>
+  </footer>
+
+  <script src="app.js" defer></script>
+</body>
+</html>

@@ -75,3 +75,19 @@ def edit_data(shelter_id: str) -> str:
 
 def quick_data(shelter_id: str, value: int) -> str:
     return f"b|{shelter_id}|{value}"
+
+
+# Dispatch brief (DispatchBriefFn). TEMPLATE_HI is the fallback whenever Bedrock is skipped,
+# fails, times out or writes something the validator rejects. It must pass the same validator.
+LEVEL_HI = {
+    "SEVERE": "भीषण शीतलहर",
+    "COLD_WAVE": "शीतलहर",
+    "NORMAL": "कड़ाके की ठंड",  # PRE_ALERT trips: cold, but not an IMD cold wave
+    "UNKNOWN": "ठंड",
+}
+DEMO_PREFIX_HI = "डेमो अभ्यास: "
+TEMPLATE_HI = (
+    "{zone} के सभी {count} रैन बसेरे भर चुके हैं (0 खाली बेड)। "
+    "आज रात न्यूनतम तापमान {tmin}°C है, {level}। "
+    "कृपया कंबल लेकर तुरंत पहुँचें और बाहर सो रहे लोगों की मदद करें।"
+)

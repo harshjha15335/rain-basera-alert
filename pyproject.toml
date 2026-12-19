@@ -17,8 +17,8 @@ extend-exclude = ["docs"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "DTZ", "RUF"]
-# Hindi text and bed-count ranges ("1–5") are intentional, not lookalike typos.
-allowed-confusables = ["–", "०"]
+# Hindi text, bed-count ranges ("1–5") and the Unicode minus in temperatures are intentional.
+allowed-confusables = ["–", "०", "−"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["rb_shared"]

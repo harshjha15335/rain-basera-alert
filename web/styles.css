@@ -1,0 +1,149 @@
+/* Rain Basera Alert status board. Mobile first (375 px), no external fonts or libraries. */
+:root {
+  --bg: #0f1419;
+  --card: #1a2129;
+  --line: #2c3640;
+  --text: #e8edf2;
+  --muted: #9aa7b4;
+  --live: #1f9d55;
+  --derived: #3b6fd8;
+  --sim: #8a5cd6;
+  --stale: #d97706;
+  --danger: #dc2626;
+  --ok: #16a34a;
+  --font: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Noto Sans Devanagari", sans-serif;
+}
+
+* { box-sizing: border-box; }
+
+html { -webkit-text-size-adjust: 100%; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 16px/1.45 var(--font);
+}
+
+[lang="hi"] { font-family: "Noto Sans Devanagari", "Mangal", var(--font); }
+
+.ribbon {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  padding: 8px 12px;
+  background: var(--danger);
+  color: #fff;
+  font-weight: 700;
+  font-size: 14px;
+  text-align: center;
+  letter-spacing: 0.02em;
+}
+
+.ribbon-kill { background: #7c2d12; }
+
+.top {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 8px;
+  padding: 16px 16px 8px;
+}
+
+h1 { margin: 0; font-size: 22px; line-height: 1.2; }
+h1 span { color: var(--muted); font-weight: 500; font-size: 18px; }
+h2 { margin: 0 0 10px; font-size: 17px; }
+.sub { margin: 2px 0 0; color: var(--muted); font-size: 14px; }
+
+.conn { margin: 0; font-size: 13px; color: var(--muted); }
+.conn.offline { color: var(--stale); font-weight: 600; }
+
+main { padding: 0 12px 16px; max-width: 1100px; margin: 0 auto; }
+
+section { margin-top: 16px; }
+
+.section-h { display: flex; align-items: center; gap: 8px; padding: 0 4px; }
+
+.card {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 14px;
+  min-width: 0;
+}
+
+.grid { display: grid; gap: 12px; grid-template-columns: 1fr; }
+
+@media (min-width: 720px) {
+  .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  h1 { font-size: 26px; }
+}
+
+.empty { color: var(--muted); margin: 0; }
+
+/* badges: always text, never colour alone */
+.badge {
+  display: inline-block;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: #fff;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+.badge-live { background: var(--live); }
+.badge-derived { background: var(--derived); }
+.badge-sim { background: var(--sim); }
+.badge-stale { background: var(--stale); color: #111; }
+.badge-fallback { background: #a16207; }
+
+.level { font-size: 13px; padding: 3px 10px; }
+.level-SEVERE { background: var(--danger); }
+.level-COLD_WAVE { background: #2563eb; }
+.level-NORMAL { background: #475569; }
+.level-UNKNOWN { background: var(--stale); color: #111; }
+
+/* weather */
+.temps { display: flex; flex-wrap: wrap; gap: 18px; align-items: flex-end; margin: 4px 0 10px; }
+.temp-main { font-size: 44px; font-weight: 800; line-height: 1; }
+.temp-label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+.temp-small { font-size: 20px; font-weight: 700; }
+.meta { color: var(--muted); font-size: 13px; margin: 6px 0 0; overflow-wrap: anywhere; }
+
+/* zones */
+.zone-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.zone-name { font-size: 18px; font-weight: 700; }
+.zone-total { font-size: 15px; font-weight: 700; }
+.zone-total.full { color: #f87171; }
+.zone-total.unknown { color: var(--stale); }
+
+.shelters { list-style: none; margin: 10px 0 0; padding: 0; }
+.shelters li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px 8px;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+}
+.sh-name { font-weight: 600; overflow-wrap: anywhere; }
+.sh-beds { font-weight: 700; text-align: right; white-space: nowrap; }
+.sh-meta { grid-column: 1 / -1; color: var(--muted); font-size: 13px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.is-stale .sh-beds { color: var(--stale); }
+
+/* incidents */
+.incident { margin-bottom: 12px; }
+.inc-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; }
+.inc-id { font-weight: 700; overflow-wrap: anywhere; }
+.status { font-size: 12px; padding: 3px 9px; }
+.status-DELIVERED { background: var(--ok); }
+.status-ACKED, .status-AWAITING_DELIVERY { background: #0d9488; }
+.status-OPEN, .status-DISPATCHING, .status-AWAITING_ACK { background: #2563eb; }
+.status-ESCALATED_UNCLAIMED, .status-DELIVERY_OVERDUE { background: var(--danger); }
+.brief { margin: 10px 0 0; padding: 10px; border-left: 3px solid var(--line); background: #141a20; overflow-wrap: anywhere; }
+.facts { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 8px 0 0; padding: 0; list-style: none; color: var(--muted); font-size: 13px; }
+
+.foot { padding: 8px 16px 28px; color: var(--muted); font-size: 13px; max-width: 1100px; margin: 0 auto; }
+.foot p { margin: 6px 0; }

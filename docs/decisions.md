@@ -62,8 +62,21 @@
 | W8 | Typed bed reports | Text messages from staff go through the same parser and confirm buttons as voice | No extra path to test, and nothing is stored before staff confirm |
 | W9 | `demo_mode` cached 30 s | A `force_level` invocation reads it with `force_fetch` | `demo_trip.py` flips the flag and invokes at once. A warm container must not use a cached "false" |
 
+## Brief, status API and board (Phase 4)
+
+| # | Blueprint | Build | Why |
+| --- | --- | --- | --- |
+| A1 | Validator: zone name, temperature, shelter count | Also: every number in the brief must be one of the facts (tmin, shelter count, free beds, normal, departure); Hindi script must dominate; at most 80 words (the prompt asks for 60); a demo run must say "डेमो" | A volunteer acts on these numbers. An invented "50 blankets" or "2 बजे" is worse than the plain template, so it goes to TEMPLATE. Number words are not checked: "एक" also means "a" |
+| A2 | `TEMPLATE_HI` | Must pass the same validator (tested for every level, demo on/off, negative and whole-degree temperatures) | The fallback can never be the thing that fails |
+| A3 | Kill switch skips Bedrock | If the kill switch cannot be read, Bedrock is skipped too | Fail cheap. The alert still goes out with the template |
+| A4 | Polly speaks the brief | `°C` is replaced by "डिग्री सेल्सियस" for speech only | Polly otherwise reads the symbol oddly |
+| A5 | Audio at `audio/{incident}.mp3` | `#` in the incident id becomes `_` in the key | Keys stay URL- and console-friendly |
+| A6 | StatusFn returns tonight's data | Responses are built field by field; `Cache-Control: no-store`; malformed items are hidden and logged, never fatal; 503 if `/rainbasera/zones` is unreadable | The status schema is closed, so tokens, chat ids, transcripts and ARNs can't leak even if an item holds them |
+| A7 | Board marks stale reports | The server flags stale (same 6 h rule as the tripwire) and the browser re-checks on every poll | A board left open still ages reports between polls |
+| A8 | `deploy-web.sh` | `scripts/deploy_web.py`: boto3 uploads with `no-cache` on `index.html`, `app.js` and `styles.css`, then a `/*` invalidation | PowerShell 5.1, Python-only scripts |
+
 ## Still to do in later phases
 
-- DispatchBriefFn (Bedrock + Polly) and StatusFn are written in Phase 4. Until then, a dispatch uses the ASL's static Hindi brief.
+- First deploy: confirm Bedrock model access for Nova Lite in ap-south-1, and whether Kajal (neural) works there. If not, the logs show `polly_voice_failed` and Aditi is used.
 - If `StartExecution` fails after the incident PutItem, the incident stays OPEN and that night is deduplicated. Re-run `seed_shelters.py --reset` for a demo.
 - Check at first deploy: `states:SendTaskSuccess`/`SendTaskFailure` are scoped to the state machine ARN. If AWS rejects task-token calls with AccessDenied, that scoping is the first thing to check.
