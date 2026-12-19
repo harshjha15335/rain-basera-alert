@@ -1,0 +1,24 @@
+# SAM CLI config. Deploy: sam build ; sam deploy --parameter-overrides BudgetAlertEmail=<your email>
+# The email is passed at deploy time so it never lands in this public repo.
+version = 0.1
+
+[default.global.parameters]
+stack_name = "rain-basera"
+region = "ap-south-1"
+
+[default.build.parameters]
+cached = true
+parallel = true
+
+[default.validate.parameters]
+lint = true
+
+[default.deploy.parameters]
+capabilities = "CAPABILITY_IAM"
+resolve_s3 = true
+s3_prefix = "rain-basera"
+confirm_changeset = true
+fail_on_empty_changeset = false
+
+[default.sync.parameters]
+watch = false

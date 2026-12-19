@@ -5,3 +5,5 @@ moto[all]>=5
 ruff>=0.8
 jsonschema>=4.23
 boto3>=1.35
+cfn-lint>=1.20
+pyyaml>=6

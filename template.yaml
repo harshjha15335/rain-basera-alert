@@ -1,0 +1,641 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: >-
+  Rain Basera Alert - cold-night shelter tripwire for Delhi (ap-south-1).
+  Code decides (IMD rule + zone bed check), Bedrock Nova Lite only words the brief.
+
+Parameters:
+  BudgetAlertEmail:
+    Type: String
+    Description: Receives the AWS Budgets alert (80% of USD 10/month) and the CloudWatch alarm emails.
+    AllowedPattern: "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$"
+    ConstraintDescription: must be an email address
+  ZonesConfig:
+    Type: String
+    Description: JSON list of zones (zone_id, name_hi, name_en). Stored in /rainbasera/zones.
+    Default: '[{"zone_id":"DL-CENTRAL","name_hi":"मध्य दिल्ली","name_en":"Central Delhi"},{"zone_id":"DL-SOUTH","name_hi":"दक्षिण दिल्ली","name_en":"South Delhi"}]'
+
+Globals:
+  Function:
+    Runtime: python3.12
+    Architectures: [arm64]
+    CodeUri: src/
+    Tracing: Active
+    Timeout: 15
+    MemorySize: 256
+    Environment:
+      Variables:
+        POWERTOOLS_METRICS_NAMESPACE: RainBasera
+        POWERTOOLS_LOGGER_LOG_EVENT: "false"
+        LOG_LEVEL: INFO
+        SHELTERS_TABLE: !Ref ShelterStatusTable
+        INCIDENTS_TABLE: !Ref IncidentsTable
+        WEATHER_TABLE: !Ref WeatherReadingsTable
+        IDEMPOTENCY_TABLE: !Ref IdempotencyTable
+        MEDIA_BUCKET: !Ref MediaBucket
+        PARAM_PREFIX: /rainbasera
+
+Resources:
+  # ------------------------------------------------------------------ DynamoDB
+  ShelterStatusTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Delete # demo data only; sam delete leaves nothing behind
+    UpdateReplacePolicy: Delete
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - {AttributeName: shelter_id, AttributeType: S}
+        - {AttributeName: zone_id, AttributeType: S}
+      KeySchema:
+        - {AttributeName: shelter_id, KeyType: HASH}
+      GlobalSecondaryIndexes:
+        - IndexName: ByZone
+          KeySchema:
+            - {AttributeName: zone_id, KeyType: HASH}
+            - {AttributeName: shelter_id, KeyType: RANGE}
+          Projection: {ProjectionType: ALL}
+
+  IncidentsTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Delete # demo data only; sam delete leaves nothing behind
+    UpdateReplacePolicy: Delete
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - {AttributeName: incident_id, AttributeType: S}
+        - {AttributeName: status, AttributeType: S}
+        - {AttributeName: updated_at, AttributeType: S}
+      KeySchema:
+        - {AttributeName: incident_id, KeyType: HASH}
+      GlobalSecondaryIndexes:
+        - IndexName: ByStatus
+          KeySchema:
+            - {AttributeName: status, KeyType: HASH}
+            - {AttributeName: updated_at, KeyType: RANGE}
+          Projection: {ProjectionType: ALL}
+      TimeToLiveSpecification: {AttributeName: expires_at, Enabled: true}
+
+  WeatherReadingsTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Delete # demo data only; sam delete leaves nothing behind
+    UpdateReplacePolicy: Delete
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - {AttributeName: station, AttributeType: S}
+        - {AttributeName: fetched_at, AttributeType: S}
+      KeySchema:
+        - {AttributeName: station, KeyType: HASH}
+        - {AttributeName: fetched_at, KeyType: RANGE}
+      TimeToLiveSpecification: {AttributeName: expires_at, Enabled: true}
+
+  IdempotencyTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Delete # demo data only; sam delete leaves nothing behind
+    UpdateReplacePolicy: Delete
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - {AttributeName: id, AttributeType: S}
+      KeySchema:
+        - {AttributeName: id, KeyType: HASH}
+      TimeToLiveSpecification: {AttributeName: expiration, Enabled: true}
+
+  # ------------------------------------------------------------------ S3
+  MediaBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      OwnershipControls:
+        Rules: [{ObjectOwnership: BucketOwnerEnforced}]
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault: {SSEAlgorithm: AES256}
+      LifecycleConfiguration:
+        Rules:
+          - {Id: expire-voice, Status: Enabled, Prefix: voice/, ExpirationInDays: 7}
+          - {Id: expire-transcripts, Status: Enabled, Prefix: transcripts/, ExpirationInDays: 7}
+          - {Id: expire-audio, Status: Enabled, Prefix: audio/, ExpirationInDays: 30}
+
+  MediaBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref MediaBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: "*"
+            Action: "s3:*"
+            Resource:
+              - !GetAtt MediaBucket.Arn
+              - !Sub "${MediaBucket.Arn}/*"
+            Condition: {Bool: {"aws:SecureTransport": "false"}}
+
+  WebBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      OwnershipControls:
+        Rules: [{ObjectOwnership: BucketOwnerEnforced}]
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault: {SSEAlgorithm: AES256}
+
+  WebBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref WebBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: AllowCloudFrontOAC
+            Effect: Allow
+            Principal: {Service: cloudfront.amazonaws.com}
+            Action: s3:GetObject
+            Resource: !Sub "${WebBucket.Arn}/*"
+            Condition:
+              StringEquals:
+                AWS:SourceArn: !Sub "arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${WebDistribution}"
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: "*"
+            Action: "s3:*"
+            Resource:
+              - !GetAtt WebBucket.Arn
+              - !Sub "${WebBucket.Arn}/*"
+            Condition: {Bool: {"aws:SecureTransport": "false"}}
+
+  # ------------------------------------------------------------------ CloudFront
+  WebOAC:
+    Type: AWS::CloudFront::OriginAccessControl
+    Properties:
+      OriginAccessControlConfig:
+        Name: !Sub "${AWS::StackName}-web-oac"
+        OriginAccessControlOriginType: s3
+        SigningBehavior: always
+        SigningProtocol: sigv4
+
+  WebDistribution:
+    Type: AWS::CloudFront::Distribution
+    Properties:
+      DistributionConfig:
+        Comment: !Sub "${AWS::StackName} status board"
+        Enabled: true
+        DefaultRootObject: index.html
+        HttpVersion: http2and3
+        IPV6Enabled: true
+        PriceClass: PriceClass_200 # includes India edge locations
+        Origins:
+          - Id: web
+            DomainName: !GetAtt WebBucket.RegionalDomainName
+            OriginAccessControlId: !GetAtt WebOAC.Id
+            S3OriginConfig: {OriginAccessIdentity: ""}
+          - Id: api
+            DomainName: !Sub "${Api}.execute-api.${AWS::Region}.amazonaws.com"
+            CustomOriginConfig:
+              OriginProtocolPolicy: https-only
+              OriginSSLProtocols: [TLSv1.2]
+        DefaultCacheBehavior:
+          TargetOriginId: web
+          ViewerProtocolPolicy: redirect-to-https
+          AllowedMethods: [GET, HEAD]
+          Compress: true
+          CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6 # Managed-CachingOptimized
+          ResponseHeadersPolicyId: 67f7725c-6f97-4210-82d7-5512b31e9d03 # Managed-SecurityHeadersPolicy
+        CacheBehaviors:
+          - PathPattern: /api/*
+            TargetOriginId: api
+            ViewerProtocolPolicy: https-only
+            AllowedMethods: [GET, HEAD]
+            Compress: true
+            CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad # Managed-CachingDisabled
+            OriginRequestPolicyId: b689b0a8-53d0-40ab-baf2-68738e2966ac # Managed-AllViewerExceptHostHeader
+            ResponseHeadersPolicyId: 67f7725c-6f97-4210-82d7-5512b31e9d03
+
+  # ------------------------------------------------------------------ HTTP API
+  Api:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      # CORS stays off: the board calls /api/* on its own CloudFront origin.
+      DefaultRouteSettings:
+        ThrottlingBurstLimit: 20
+        ThrottlingRateLimit: 10
+
+  # ------------------------------------------------------------------ SSM config (secrets: scripts/bootstrap_secrets.py)
+  DemoModeParam:
+    Type: AWS::SSM::Parameter
+    Properties:
+      Name: /rainbasera/demo_mode
+      Type: String
+      Value: "false"
+      Description: true = demo timeouts (15 s ack, 45 s delivery) and force_level honoured. Board shows DEMO MODE.
+
+  KillSwitchParam:
+    Type: AWS::SSM::Parameter
+    Properties:
+      Name: /rainbasera/kill_switch
+      Type: String
+      Value: "off"
+      Description: on = skip Bedrock and use TEMPLATE_HI for every brief.
+
+  ZonesParam:
+    Type: AWS::SSM::Parameter
+    Properties:
+      Name: /rainbasera/zones
+      Type: String
+      Value: !Ref ZonesConfig
+      Description: Zones the tripwire checks (JSON list).
+
+  # ------------------------------------------------------------------ Log groups (7-day retention)
+  IngestWeatherLogs:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: Delete # demo data only; sam delete leaves nothing behind
+    UpdateReplacePolicy: Delete
+    Properties: {LogGroupName: !Sub "/aws/lambda/${AWS::StackName}-IngestWeatherFn", RetentionInDays: 7}
+  TelegramWebhookLogs:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: Delete # demo data only; sam delete leaves nothing behind
+    UpdateReplacePolicy: Delete
+    Properties: {LogGroupName: !Sub "/aws/lambda/${AWS::StackName}-TelegramWebhookFn", RetentionInDays: 7}
+  TranscribeDoneLogs:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: Delete # demo data only; sam delete leaves nothing behind
+    UpdateReplacePolicy: Delete
+    Properties: {LogGroupName: !Sub "/aws/lambda/${AWS::StackName}-TranscribeDoneFn", RetentionInDays: 7}
+  DispatchBriefLogs:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: Delete # demo data only; sam delete leaves nothing behind
+    UpdateReplacePolicy: Delete
+    Properties: {LogGroupName: !Sub "/aws/lambda/${AWS::StackName}-DispatchBriefFn", RetentionInDays: 7}
+  NotifyVolunteerLogs:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: Delete # demo data only; sam delete leaves nothing behind
+    UpdateReplacePolicy: Delete
+    Properties: {LogGroupName: !Sub "/aws/lambda/${AWS::StackName}-NotifyVolunteerFn", RetentionInDays: 7}
+  StatusLogs:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: Delete # demo data only; sam delete leaves nothing behind
+    UpdateReplacePolicy: Delete
+    Properties: {LogGroupName: !Sub "/aws/lambda/${AWS::StackName}-StatusFn", RetentionInDays: 7}
+  DispatchStateMachineLogs:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: Delete # demo data only; sam delete leaves nothing behind
+    UpdateReplacePolicy: Delete
+    Properties: {LogGroupName: !Sub "/aws/vendedlogs/states/${AWS::StackName}-dispatch", RetentionInDays: 7}
+
+  # ------------------------------------------------------------------ Functions
+  # Each function gets its own role: SAM adds basic logging and, with Tracing: Active,
+  # AWSXrayWriteOnlyAccess. Everything else is listed below, scoped to exact ARNs.
+  IngestWeatherFn:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: ingest_weather.app.handler
+      Description: Every 30 min - Open-Meteo tmin, IMD rule, zone tripwire, dedupe, StartExecution
+      LoggingConfig: {LogGroup: !Ref IngestWeatherLogs}
+      Environment:
+        Variables:
+          POWERTOOLS_SERVICE_NAME: ingest_weather
+          STATE_MACHINE_ARN: !Sub "arn:${AWS::Partition}:states:${AWS::Region}:${AWS::AccountId}:stateMachine:${AWS::StackName}-dispatch"
+      Events:
+        Every30Min:
+          Type: ScheduleV2
+          Properties:
+            ScheduleExpression: rate(30 minutes)
+            ScheduleExpressionTimezone: Asia/Kolkata
+      Policies:
+        - Statement:
+            - Sid: ReadConfigAndBotToken # bot token is needed for the stale-report nudge
+              Effect: Allow
+              Action: [ssm:GetParameter, ssm:GetParameters, ssm:GetParametersByPath]
+              Resource:
+                - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/rainbasera"
+                - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/rainbasera/*"
+            - Sid: WriteWeather
+              Effect: Allow
+              Action: dynamodb:PutItem
+              Resource: !GetAtt WeatherReadingsTable.Arn
+            - Sid: QueryZones
+              Effect: Allow
+              Action: dynamodb:Query
+              Resource:
+                - !GetAtt ShelterStatusTable.Arn
+                - !Sub "${ShelterStatusTable.Arn}/index/ByZone"
+            - Sid: CreateIncident # PutItem with attribute_not_exists; UpdateItem stores execution_arn
+              Effect: Allow
+              Action: [dynamodb:PutItem, dynamodb:UpdateItem]
+              Resource: !GetAtt IncidentsTable.Arn
+            - Sid: StartDispatch
+              Effect: Allow
+              Action: states:StartExecution
+              Resource: !Sub "arn:${AWS::Partition}:states:${AWS::Region}:${AWS::AccountId}:stateMachine:${AWS::StackName}-dispatch"
+
+  TelegramWebhookFn:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: telegram_webhook.app.handler
+      Description: Telegram webhook - voice note to S3 + Transcribe, buttons to SendTaskSuccess/Failure
+      LoggingConfig: {LogGroup: !Ref TelegramWebhookLogs}
+      ReservedConcurrentExecutions: 5 # cost cap against retry storms
+      Environment:
+        Variables:
+          POWERTOOLS_SERVICE_NAME: telegram_webhook
+          MAX_VOICE_SECONDS: "15"
+      Events:
+        Webhook:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref Api
+            Path: /tg/webhook
+            Method: POST
+      Policies:
+        - Statement:
+            - Sid: ReadTelegramSecrets # SecureString under the AWS-managed aws/ssm key: no KMS grant needed
+              Effect: Allow
+              Action: ssm:GetParameter
+              Resource: !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/rainbasera/telegram/*"
+            - Sid: StoreVoiceNotes # Transcribe reads voice/ and writes transcripts/ with this role's permissions
+              Effect: Allow
+              Action: [s3:PutObject, s3:GetObject]
+              Resource: !Sub "${MediaBucket.Arn}/voice/*"
+            - Sid: TranscriptOutput
+              Effect: Allow
+              Action: s3:PutObject
+              Resource: !Sub "${MediaBucket.Arn}/transcripts/*"
+            - Sid: StartTranscription # Transcribe does not scope StartTranscriptionJob to a job ARN
+              Effect: Allow
+              Action: transcribe:StartTranscriptionJob
+              Resource: "*"
+            - Sid: AckIncidents
+              Effect: Allow
+              Action: [dynamodb:GetItem, dynamodb:UpdateItem]
+              Resource: !GetAtt IncidentsTable.Arn
+            - Sid: ConfirmBeds # bed-confirm buttons land here; Scan finds the sender's shelter (6 items)
+              Effect: Allow
+              Action: [dynamodb:GetItem, dynamodb:UpdateItem, dynamodb:Scan]
+              Resource: !GetAtt ShelterStatusTable.Arn
+            - Sid: Idempotency
+              Effect: Allow
+              Action: [dynamodb:PutItem, dynamodb:GetItem, dynamodb:UpdateItem, dynamodb:DeleteItem]
+              Resource: !GetAtt IdempotencyTable.Arn
+            - Sid: CompleteTasks
+              Effect: Allow
+              Action: [states:SendTaskSuccess, states:SendTaskFailure]
+              Resource: !Sub "arn:${AWS::Partition}:states:${AWS::Region}:${AWS::AccountId}:stateMachine:${AWS::StackName}-dispatch"
+
+  TranscribeDoneFn:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: transcribe_done.app.handler
+      Description: Transcribe job finished - parse beds deterministically, ask staff to confirm
+      LoggingConfig: {LogGroup: !Ref TranscribeDoneLogs}
+      Environment:
+        Variables:
+          POWERTOOLS_SERVICE_NAME: transcribe_done
+      Events:
+        JobStateChange:
+          Type: EventBridgeRule
+          Properties:
+            Pattern:
+              source: [aws.transcribe]
+              detail-type: [Transcribe Job State Change]
+              detail:
+                TranscriptionJobStatus: [COMPLETED, FAILED]
+                TranscriptionJobName: [{prefix: tg-}]
+      Policies:
+        - Statement:
+            - Sid: ReadJob
+              Effect: Allow
+              Action: transcribe:GetTranscriptionJob
+              Resource: !Sub "arn:${AWS::Partition}:transcribe:${AWS::Region}:${AWS::AccountId}:transcription-job/tg-*"
+            - Sid: ReadTranscript
+              Effect: Allow
+              Action: s3:GetObject
+              Resource: !Sub "${MediaBucket.Arn}/transcripts/*"
+            - Sid: PendingBedCount # Scan maps the voice note's chat id to its shelter
+              Effect: Allow
+              Action: [dynamodb:UpdateItem, dynamodb:Scan]
+              Resource: !GetAtt ShelterStatusTable.Arn
+            - Sid: ReadBotToken
+              Effect: Allow
+              Action: ssm:GetParameter
+              Resource: !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/rainbasera/telegram/*"
+
+  DispatchBriefFn:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: dispatch_brief.app.handler
+      Description: Nova Lite Hindi brief with validator and TEMPLATE_HI fallback, then Polly MP3
+      LoggingConfig: {LogGroup: !Ref DispatchBriefLogs}
+      Timeout: 30 # Bedrock read_timeout 8 s + connect 2 s + Polly + S3
+      Environment:
+        Variables:
+          POWERTOOLS_SERVICE_NAME: dispatch_brief
+          BEDROCK_MODEL_ID: apac.amazon.nova-lite-v1:0
+          FORCE_BRIEF_FALLBACK: "false"
+      Policies:
+        - Statement:
+            - Sid: NovaLiteViaApacProfile # the profile routes to several APAC Regions, hence the * Region
+              Effect: Allow
+              Action: bedrock:InvokeModel
+              Resource:
+                - !Sub "arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/apac.amazon.nova-lite-v1:0"
+                - !Sub "arn:${AWS::Partition}:bedrock:*::foundation-model/amazon.nova-lite-v1:0"
+            - Sid: Speak # Polly resource ARNs only apply to lexicons
+              Effect: Allow
+              Action: polly:SynthesizeSpeech
+              Resource: "*"
+            - Sid: StoreAudio
+              Effect: Allow
+              Action: s3:PutObject
+              Resource: !Sub "${MediaBucket.Arn}/audio/*"
+            - Sid: RecordBrief
+              Effect: Allow
+              Action: dynamodb:UpdateItem
+              Resource: !GetAtt IncidentsTable.Arn
+            - Sid: ReadKillSwitch
+              Effect: Allow
+              Action: ssm:GetParameter
+              Resource: !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/rainbasera/kill_switch"
+
+  NotifyVolunteerFn:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: notify_volunteer.app.handler
+      Description: Stores the task token on the incident and messages the volunteer (ACK|DELIVER|COORDINATOR)
+      LoggingConfig: {LogGroup: !Ref NotifyVolunteerLogs}
+      Timeout: 20
+      Environment:
+        Variables:
+          POWERTOOLS_SERVICE_NAME: notify_volunteer
+          STATE_MACHINE_ARN: !Sub "arn:${AWS::Partition}:states:${AWS::Region}:${AWS::AccountId}:stateMachine:${AWS::StackName}-dispatch"
+      Policies:
+        - Statement:
+            - Sid: StoreTaskToken
+              Effect: Allow
+              Action: dynamodb:UpdateItem
+              Resource: !GetAtt IncidentsTable.Arn
+            - Sid: ReadBriefAudio
+              Effect: Allow
+              Action: s3:GetObject
+              Resource: !Sub "${MediaBucket.Arn}/audio/*"
+            - Sid: ReadBotToken
+              Effect: Allow
+              Action: ssm:GetParameter
+              Resource: !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/rainbasera/telegram/*"
+            - Sid: FailUndeliverable # Telegram 403 -> send_task_failure(error="Undeliverable")
+              Effect: Allow
+              Action: states:SendTaskFailure
+              Resource: !Sub "arn:${AWS::Partition}:states:${AWS::Region}:${AWS::AccountId}:stateMachine:${AWS::StackName}-dispatch"
+
+  StatusFn:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: status_api.app.handler
+      Description: GET /api/status - read-only aggregate for the board
+      LoggingConfig: {LogGroup: !Ref StatusLogs}
+      Environment:
+        Variables:
+          POWERTOOLS_SERVICE_NAME: status_api
+      Events:
+        Status:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref Api
+            Path: /api/status # CloudFront forwards /api/* with the path unchanged
+            Method: GET
+      Policies:
+        - Statement:
+            - Sid: ReadOnlyTables
+              Effect: Allow
+              Action: [dynamodb:Query, dynamodb:Scan, dynamodb:GetItem]
+              Resource:
+                - !GetAtt ShelterStatusTable.Arn
+                - !Sub "${ShelterStatusTable.Arn}/index/*"
+                - !GetAtt IncidentsTable.Arn
+                - !Sub "${IncidentsTable.Arn}/index/*"
+                - !GetAtt WeatherReadingsTable.Arn
+            - Sid: ReadBoardFlags # demo ribbon, kill switch, zone names
+              Effect: Allow
+              Action: ssm:GetParameter
+              Resource:
+                - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/rainbasera/demo_mode"
+                - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/rainbasera/kill_switch"
+                - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/rainbasera/zones"
+
+  # ------------------------------------------------------------------ Step Functions
+  DispatchStateMachine:
+    Type: AWS::Serverless::StateMachine
+    Properties:
+      # Fixed name: the functions build this ARN with !Sub, which breaks the
+      # StateMachine -> NotifyVolunteerFn -> role -> StateMachine dependency cycle.
+      Name: !Sub "${AWS::StackName}-dispatch"
+      Type: STANDARD # task tokens need STANDARD
+      DefinitionUri: statemachine/dispatch.asl.json
+      DefinitionSubstitutions:
+        DispatchBriefFnArn: !GetAtt DispatchBriefFn.Arn
+        NotifyVolunteerFnArn: !GetAtt NotifyVolunteerFn.Arn
+        IncidentsTableName: !Ref IncidentsTable
+      Tracing: {Enabled: true}
+      Logging:
+        Level: ERROR
+        IncludeExecutionData: false # keeps task tokens and chat ids out of the logs
+        Destinations:
+          - CloudWatchLogsLogGroup: {LogGroupArn: !GetAtt DispatchStateMachineLogs.Arn}
+      Policies:
+        - LambdaInvokePolicy: {FunctionName: !Ref DispatchBriefFn}
+        - LambdaInvokePolicy: {FunctionName: !Ref NotifyVolunteerFn}
+        - Statement:
+            - Sid: UpdateIncidentStatus
+              Effect: Allow
+              Action: dynamodb:UpdateItem
+              Resource: !GetAtt IncidentsTable.Arn
+
+  # ------------------------------------------------------------------ Cost and health
+  MonthlyBudget:
+    Type: AWS::Budgets::Budget
+    Properties:
+      Budget:
+        BudgetName: !Sub "${AWS::StackName}-monthly"
+        BudgetType: COST
+        TimeUnit: MONTHLY
+        BudgetLimit: {Amount: 10, Unit: USD}
+      NotificationsWithSubscribers:
+        - Notification:
+            NotificationType: ACTUAL
+            ComparisonOperator: GREATER_THAN
+            Threshold: 80
+            ThresholdType: PERCENTAGE
+          Subscribers:
+            - {SubscriptionType: EMAIL, Address: !Ref BudgetAlertEmail}
+
+  AlarmTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      Subscription:
+        - {Protocol: email, Endpoint: !Ref BudgetAlertEmail}
+
+  SfnFailAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: A dispatch execution failed
+      Namespace: AWS/States
+      MetricName: ExecutionsFailed
+      Dimensions:
+        - {Name: StateMachineArn, Value: !Ref DispatchStateMachine}
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 0
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlarmTopic]
+
+  WebhookErrorAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: TelegramWebhookFn errors above 3 in 5 minutes
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions:
+        - {Name: FunctionName, Value: !Ref TelegramWebhookFn}
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 3
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlarmTopic]
+
+Outputs:
+  ApiUrl:
+    Description: HTTP API base URL (Telegram webhook is ApiUrl/tg/webhook)
+    Value: !Sub "https://${Api}.execute-api.${AWS::Region}.amazonaws.com"
+  WebUrl:
+    Description: Status board (CloudFront)
+    Value: !Sub "https://${WebDistribution.DomainName}"
+  DistributionId:
+    Value: !Ref WebDistribution
+  WebBucketName:
+    Value: !Ref WebBucket
+  MediaBucketName:
+    Value: !Ref MediaBucket
+  StateMachineArn:
+    Value: !Ref DispatchStateMachine
+  ShelterStatusTableName:
+    Value: !Ref ShelterStatusTable
+  IncidentsTableName:
+    Value: !Ref IncidentsTable
+  WeatherReadingsTableName:
+    Value: !Ref WeatherReadingsTable
+  IngestWeatherFnName:
+    Value: !Ref IngestWeatherFn

@@ -1,0 +1,8 @@
+{
+  "volunteers": [
+    {"id": "V1", "name": "Demo Volunteer 1", "chat_id": 1000000001},
+    {"id": "V2", "name": "Demo Volunteer 2", "chat_id": 1000000002},
+    {"id": "V3", "name": "Demo Volunteer 3", "chat_id": 1000000003}
+  ],
+  "coordinator": {"id": "C1", "name": "Demo Coordinator", "chat_id": 1000000009}
+}

@@ -30,7 +30,26 @@
 | D1 | Normals request `models=era5` explicitly | The blueprint says ERA5. The archive default (`best_match`) blends ERA5 with ERA5-Land, does not equal either, and its blend can change between runs |
 | D2 | Normals come from the ERA5 cell at 28.5 N, 77.25 E (0.25 deg grid). The LIVE forecast snaps to 28.576 N, 77.187 E | This is the cell ERA5 returns for the requested point. Departures therefore mix two models and two grid cells. For 1991-2020, ERA5's mean January minimum is 8.6 degC against 7.9 degC for ERA5-Land at the forecast's cell. Treat departures as approximate; this is one reason the result is labelled DERIVED and never shown as an IMD declaration |
 
+## Infrastructure (Phase 2)
+
+| # | Blueprint | Build | Why |
+| --- | --- | --- | --- |
+| I1 | Functions reference `DispatchStateMachine` | The state machine has the fixed name `${AWS::StackName}-dispatch`, and function policies and env vars build its ARN with `!Sub` | The state machine needs NotifyVolunteerFn's ARN, and NotifyVolunteerFn's role needs the state machine ARN (`SendTaskFailure` on a Telegram 403). `!Ref` both ways is a dependency cycle CloudFormation rejects |
+| I2 | HttpApi `GET /status` | `GET /api/status` | CloudFront forwards `/api/*` with the path unchanged. `/status` would never match |
+| I3 | `/rainbasera/volunteers` owned by `ConfigParams` | Written by `scripts/bootstrap_secrets.py --volunteers volunteers.local.json` (git-ignored) | Chat ids are personal identifiers and the repo is public. It also avoids JSON quoting in PowerShell 5.1 `--parameter-overrides` |
+| I4 | Webhook: Incidents + Idempotency only | Also `GetItem`/`UpdateItem`/`Scan` on ShelterStatus | The bed-confirm buttons (✅ सही / ✏️ बदलें, 0 / 1–5 / 6+) are callbacks, so they land in the webhook. Scan finds the sender's shelter among 6 items |
+| I5 | TranscribeDoneFn: ShelterStatus `UpdateItem` | Also `Scan` | Maps the voice note's chat id (from the S3 key) to its shelter |
+| I6 | NotifyVolunteerFn: no Step Functions access | `states:SendTaskFailure` on the dispatch state machine | Telegram 403 → `send_task_failure(error="Undeliverable")` |
+| I7 | IngestWeatherFn: Incidents `PutItem` | `PutItem` + `UpdateItem` | Stores `execution_arn` on the incident after `StartExecution` |
+| I8 | StatusFn: DynamoDB only | Plus `ssm:GetParameter` on `demo_mode`, `kill_switch` and `zones` (exact ARNs) | The status contract requires the DEMO MODE flag, the kill switch and zone names |
+| I9 | X-Ray via `AWSXRayDaemonWriteAccess` | `Tracing: Active`, which makes SAM attach `AWSXrayWriteOnlyAccess` | Same permissions, and no managed-policy name lookup at deploy |
+| I10 | Alarms with no action | Alarms notify an SNS topic subscribed to the budget email | An alarm nobody hears about doesn't protect the demo |
+| I11 | Lifecycle on `voice/` only | `voice/` and `transcripts/` 7 d, `audio/` 30 d | Hindi transcripts are personal data too |
+| I12 | Default deletion behaviour | Explicit `DeletionPolicy`/`UpdateReplacePolicy: Delete` on tables and log groups | Demo data only. `sam delete` leaves nothing behind, and cfn-lint I3011 is clean |
+| I13 | Step Functions logs | Level `ERROR`, `IncludeExecutionData: false` | Keeps task tokens and chat ids out of CloudWatch Logs |
+
 ## Still to do in later phases
 
-- `StatusFn` needs `ssm:GetParameter` on `/rainbasera/demo_mode`, `/rainbasera/kill_switch` and `/rainbasera/zones`. The blueprint's IAM table gives it DynamoDB only (Phase 2).
 - `TranscribeDoneFn` politely rejects a confirmed count above the shelter's capacity instead of crashing on the model check (Phase 3).
+- `statemachine/dispatch.asl.json` is written in Phase 3. `sam validate` passes without it, but `sam build` needs it.
+- Check at first deploy: `states:SendTaskSuccess`/`SendTaskFailure` are scoped to the state machine ARN. If AWS rejects task-token calls with AccessDenied, that scoping is the first thing to check.

@@ -9,3 +9,7 @@ samconfig.local.toml
 .env
 *.ogg
 *.mp3
+
+# real volunteer chat ids (personal identifiers, public repo)
+volunteers.local.json
+*.local.json
