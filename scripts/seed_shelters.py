@@ -8,6 +8,8 @@ Every report is stamped now, so all shelters start fresh (6 h window). The names
 
 --reset  deletes every shelter and incident first, for a clean demo run.
 --stale  backdates one shelter's report by 8 h, to show the STALE tag (stale is never "full").
+--full   reports 0 free beds for every shelter in a zone, e.g. --full DL-SOUTH for a second demo
+         incident (run with the kill switch on to show the TEMPLATE fallback on the board).
 Staff chat ids already stored are kept unless --reset is given or a new one is passed.
 """
 
@@ -32,11 +34,15 @@ SEED = [
     ("DL-SOUTH", 3, 30, 3),
 ]
 STALE_AGE = timedelta(hours=8)
+ZONES = sorted({zone for zone, _, _, _ in SEED})
 
 
-def build_shelters(now: datetime, staff: dict[str, int], stale: set[str]) -> list[Shelter]:
+def build_shelters(
+    now: datetime, staff: dict[str, int], stale: set[str], full: frozenset[str] = frozenset()
+) -> list[Shelter]:
     shelters = []
     for zone, number, capacity, free in SEED:
+        free = 0 if zone in full else free
         sid = f"SH#{zone}-{number:02d}"
         label = "Central" if zone == "DL-CENTRAL" else "South"
         reported = now - STALE_AGE if sid in stale else now
@@ -91,6 +97,7 @@ def seed(
     staff: dict[str, int],
     stale: set[str],
     now: datetime | None = None,
+    full: frozenset[str] = frozenset(),
 ) -> list[Shelter]:
     now = now or datetime.now(IST)
     if reset:
@@ -105,7 +112,7 @@ def seed(
                 old = shelter_table.get_item(Key={"shelter_id": sid}).get("Item") or {}
                 if old.get("staff_chat_id") is not None:
                     staff[sid] = int(old["staff_chat_id"])
-    shelters = build_shelters(now, staff, stale)
+    shelters = build_shelters(now, staff, stale, full)
     with shelter_table.batch_writer() as batch:
         for s in shelters:
             batch.put_item(Item=s.to_item())
@@ -118,6 +125,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--reset", action="store_true", help="delete all shelters and incidents first")
     parser.add_argument("--staff-chat-id", action="append", default=[], metavar="SHELTER_ID=CHAT_ID")
     parser.add_argument("--stale", action="append", default=[], metavar="SHELTER_ID")
+    parser.add_argument("--full", action="append", default=[], metavar="ZONE_ID", choices=ZONES)
     args = parser.parse_args(argv)
 
     sess = _common.session(args)
@@ -129,6 +137,7 @@ def main(argv: list[str] | None = None) -> int:
         reset=args.reset,
         staff=parse_staff(args.staff_chat_id),
         stale=set(args.stale),
+        full=frozenset(args.full),
     )
     for s in shelters:
         staff = "staff registered" if s.staff_chat_id else "no staff chat"

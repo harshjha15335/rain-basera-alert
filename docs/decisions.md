@@ -75,6 +75,14 @@
 | A7 | Board marks stale reports | The server flags stale (same 6 h rule as the tripwire) and the browser re-checks on every poll | A board left open still ages reports between polls |
 | A8 | `deploy-web.sh` | `scripts/deploy_web.py`: boto3 uploads with `no-cache` on `index.html`, `app.js` and `styles.css`, then a `/*` invalidation | PowerShell 5.1, Python-only scripts |
 
+## Packaging and runbook (Phase 5)
+
+| # | Blueprint | Build | Why |
+| --- | --- | --- | --- |
+| P1 | Pure-Python Lambda dependencies | `aws-lambda-powertools[tracer]` brings `wrapt` (via `aws-xray-sdk`), which ships a compiled extension. Kept, because wrapt falls back to pure Python | Resolved for `win_amd64` with `--only-binary`, the bundle holds `wrapt/_wrappers.cp312-win_amd64.pyd` and `botocore` 1.45.5. Loaded on Linux from that folder, all six handlers import with tracing on; the `.pyd` raises `ImportError`, which `wrapt/__wrapt__.py` catches. The bundled botocore shadows the runtime's, which is newer than the runtime boto3 expects but backward compatible |
+| P2 | Second "TEMPLATE fallback" incident in the demo video | `seed_shelters.py --full ZONE` reports 0 free beds for a zone's SIMULATED shelters | One incident per zone per night: the fallback beat needs the second zone to trip. Run it with the kill switch on |
+| P3 | `make demo-off`, deploy steps in README | `docs/DEPLOY.md`: PowerShell 5.1 runbook, one command per line, plus the manual console checks | No Makefile or shell scripts on Windows |
+
 ## Still to do in later phases
 
 - First deploy: confirm Bedrock model access for Nova Lite in ap-south-1, and whether Kajal (neural) works there. If not, the logs show `polly_voice_failed` and Aditi is used.

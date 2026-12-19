@@ -23,10 +23,11 @@ the wording, and a fixed Hindi template replaces it whenever Bedrock fails.
 The cold-wave level is a single-point approximation of the IMD criteria, **not** an official IMD
 declaration.
 
-## Status
+## Deploy
 
-Work in progress. The design doc is [`docs/blueprint.md`](docs/blueprint.md). The full README
-(architecture, safety, limitations, deploy steps, AI tools used) comes at the end of the build.
+See [`docs/DEPLOY.md`](docs/DEPLOY.md): PowerShell 5.1 commands one per line, the manual console
+checks, the demo run and teardown. Where the build departs from the design doc
+([`docs/blueprint.md`](docs/blueprint.md)), the reason is in [`docs/decisions.md`](docs/decisions.md).
 
 ## Development
 

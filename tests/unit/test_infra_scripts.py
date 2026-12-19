@@ -213,3 +213,19 @@ def test_kill_switch_on_off_status(aws, capsys):
     assert kill.main(["off", *AWS]) == 0
     assert kill.main(["status", *AWS]) == 0
     assert capsys.readouterr().out.strip().endswith("/rainbasera/kill_switch = off")
+
+
+def test_seed_full_zone_for_a_second_demo_incident(tables):
+    shelters, incidents = tables
+    seed_mod.seed(
+        shelters, incidents, reset=False, staff={}, stale=set(), now=NOW, full=frozenset({"DL-SOUTH"})
+    )
+    south = _zone(shelters, "DL-SOUTH")
+    assert [s.free_beds for s in south] == [0, 0, 0]
+    assert all(s.data_label.value == "SIMULATED" for s in south)
+    assert zone_should_trip(classify(3.4, 9.2), "DL-SOUTH", [s.to_tripwire() for s in south], NOW).trip
+
+
+def test_seed_full_rejects_unknown_zone(tables, monkeypatch):
+    with pytest.raises(SystemExit):
+        seed_mod.main([*AWS, "--full", "DL-NOWHERE"])
