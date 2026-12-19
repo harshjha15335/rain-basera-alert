@@ -639,3 +639,9 @@ Outputs:
     Value: !Ref WeatherReadingsTable
   IngestWeatherFnName:
     Value: !Ref IngestWeatherFn
+  DispatchBriefFnName:
+    Value: !Ref DispatchBriefFn
+  NotifyVolunteerFnName:
+    Value: !Ref NotifyVolunteerFn
+  TranscribeDoneFnName:
+    Value: !Ref TranscribeDoneFn

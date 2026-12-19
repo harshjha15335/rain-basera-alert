@@ -7,6 +7,8 @@ requires-python = ">=3.12"
 pythonpath = ["src"]
 testpaths = ["tests"]
 addopts = "-q"
+# Handlers that emit no metric on a run (e.g. a /start reply) make Powertools warn; that is expected.
+filterwarnings = ["ignore:No application metrics to publish:UserWarning"]
 
 [tool.ruff]
 line-length = 110
@@ -15,6 +17,8 @@ extend-exclude = ["docs"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "DTZ", "RUF"]
+# Hindi text and bed-count ranges ("1–5") are intentional, not lookalike typos.
+allowed-confusables = ["–", "०"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["rb_shared"]

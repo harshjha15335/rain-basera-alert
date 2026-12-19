@@ -210,6 +210,9 @@ def test_outputs_the_scripts_need():
         "ShelterStatusTableName",
         "IncidentsTableName",
         "IngestWeatherFnName",
+        "DispatchBriefFnName",
+        "NotifyVolunteerFnName",
+        "TranscribeDoneFnName",
     } <= set(TEMPLATE["Outputs"])
 
 

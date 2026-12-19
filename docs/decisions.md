@@ -48,8 +48,22 @@
 | I12 | Default deletion behaviour | Explicit `DeletionPolicy`/`UpdateReplacePolicy: Delete` on tables and log groups | Demo data only. `sam delete` leaves nothing behind, and cfn-lint I3011 is clean |
 | I13 | Step Functions logs | Level `ERROR`, `IncludeExecutionData: false` | Keeps task tokens and chat ids out of CloudWatch Logs |
 
+## Workflow and Telegram (Phase 3)
+
+| # | Blueprint | Build | Why |
+| --- | --- | --- | --- |
+| W1 | `attempt` incremented in the escalation loop | `NextVolunteer` is a Pass state that rebuilds the whole state with `"attempt.$": "States.MathAdd($.attempt, 1)"` | JSONPath Pass `ResultPath` cannot overwrite one field with an intrinsic of itself. Rebuilding keeps the state small and explicit |
+| W2 | `AwaitAck` catches Timeout / Declined / Undeliverable | Those three, plus a `States.ALL` catch, all go to `NextVolunteer` | A Lambda or Telegram 5xx on one volunteer must not stop the escalation. The next volunteer, and finally the coordinator, still get the alert |
+| W3 | Conditional update before `send_task_success` | The same UpdateItem also `REMOVE`s `ack_token` and returns `ALL_OLD`. The webhook only calls Step Functions with the token it removed | Exactly one tap can hold the token, even if two taps with different `update_id`s race. Idempotency on `update_id` covers Telegram redelivering the same update |
+| W4 | — | If `send_task_success` answers `TaskTimedOut` / `InvalidToken` / `TaskDoesNotExist`, the claim is reverted and the volunteer sees "request expired" | A tap that lands just after the timeout fired must not leave the incident looking ACKED |
+| W5 | 0 / 1–5 / 6+ quick buttons | They store 0, 1 and 6 (the lower bound) | Enough to tell "full" from "not full", which is all the tripwire needs, and never over-reports beds |
+| W6 | Nudge stale shelters | Only on runs in the first half of each hour | A stateless rate limit: with the 30-minute schedule, at most one nudge an hour, and no extra table |
+| W7 | `record_count` checks capacity | The condition uses `#cap` | `CAPACITY` is a DynamoDB reserved word. moto rejected the plain name, and so would DynamoDB |
+| W8 | Typed bed reports | Text messages from staff go through the same parser and confirm buttons as voice | No extra path to test, and nothing is stored before staff confirm |
+| W9 | `demo_mode` cached 30 s | A `force_level` invocation reads it with `force_fetch` | `demo_trip.py` flips the flag and invokes at once. A warm container must not use a cached "false" |
+
 ## Still to do in later phases
 
-- `TranscribeDoneFn` politely rejects a confirmed count above the shelter's capacity instead of crashing on the model check (Phase 3).
-- `statemachine/dispatch.asl.json` is written in Phase 3. `sam validate` passes without it, but `sam build` needs it.
+- DispatchBriefFn (Bedrock + Polly) and StatusFn are written in Phase 4. Until then, a dispatch uses the ASL's static Hindi brief.
+- If `StartExecution` fails after the incident PutItem, the incident stays OPEN and that night is deduplicated. Re-run `seed_shelters.py --reset` for a demo.
 - Check at first deploy: `states:SendTaskSuccess`/`SendTaskFailure` are scoped to the state machine ARN. If AWS rejects task-token calls with AccessDenied, that scoping is the first thing to check.

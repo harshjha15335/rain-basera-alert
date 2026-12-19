@@ -1,0 +1,268 @@
+{
+  "Comment": "Rain Basera dispatch: brief -> volunteer ack loop (V1 -> V2 -> V3) -> delivery close-out. Input: contracts/dispatch_input.schema.json",
+  "QueryLanguage": "JSONPath",
+  "StartAt": "InitConfig",
+  "States": {
+    "InitConfig": {
+      "Type": "Pass",
+      "Comment": "Copy the dispatch input and start at attempt 0",
+      "Parameters": {
+        "incident_id.$": "$.incident_id",
+        "zone_id.$": "$.zone_id",
+        "zone_name_hi.$": "$.zone_name_hi",
+        "imd.$": "$.imd",
+        "shelters.$": "$.shelters",
+        "cfg.$": "$.cfg",
+        "attempt": 0
+      },
+      "Next": "GenerateBrief"
+    },
+    "GenerateBrief": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "${DispatchBriefFnArn}",
+        "Payload": {
+          "incident_id.$": "$.incident_id",
+          "zone_id.$": "$.zone_id",
+          "zone_name_hi.$": "$.zone_name_hi",
+          "imd.$": "$.imd",
+          "shelters.$": "$.shelters",
+          "demo_mode.$": "$.cfg.demo_mode"
+        }
+      },
+      "ResultSelector": {
+        "brief_text.$": "$.Payload.brief_text",
+        "brief_source.$": "$.Payload.brief_source",
+        "audio_key.$": "$.Payload.audio_key"
+      },
+      "ResultPath": "$.brief",
+      "Retry": [
+        {
+          "ErrorEquals": ["Lambda.ServiceException", "Lambda.AWSLambdaException", "Lambda.SdkClientException", "Lambda.TooManyRequestsException"],
+          "IntervalSeconds": 1,
+          "MaxAttempts": 2,
+          "BackoffRate": 2
+        }
+      ],
+      "Catch": [{"ErrorEquals": ["States.ALL"], "ResultPath": "$.brief_error", "Next": "UseStaticBrief"}],
+      "Next": "MarkDispatching"
+    },
+    "UseStaticBrief": {
+      "Type": "Pass",
+      "Comment": "DispatchBriefFn itself failed: a fixed Hindi brief, so the alert never waits on AI",
+      "Parameters": {
+        "brief_text.$": "States.Format('{} के सभी रैन बसेरे भर चुके हैं और आज रात कड़ाके की ठंड है। कृपया कंबल लेकर तुरंत पहुँचें और बाहर सो रहे लोगों की मदद करें।', $.zone_name_hi)",
+        "brief_source": "STATIC_SFN",
+        "audio_key": null
+      },
+      "ResultPath": "$.brief",
+      "Next": "MarkDispatching"
+    },
+    "MarkDispatching": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::dynamodb:updateItem",
+      "Parameters": {
+        "TableName": "${IncidentsTableName}",
+        "Key": {"incident_id": {"S.$": "$.incident_id"}},
+        "UpdateExpression": "SET #s = :s, brief_source = :bs, brief_text = :bt, updated_at = :u",
+        "ExpressionAttributeNames": {"#s": "status"},
+        "ExpressionAttributeValues": {
+          ":s": {"S": "DISPATCHING"},
+          ":bs": {"S.$": "$.brief.brief_source"},
+          ":bt": {"S.$": "$.brief.brief_text"},
+          ":u": {"S.$": "$$.State.EnteredTime"}
+        }
+      },
+      "ResultPath": null,
+      "Retry": [{"ErrorEquals": ["States.TaskFailed"], "IntervalSeconds": 1, "MaxAttempts": 2, "BackoffRate": 2}],
+      "Next": "PickVolunteer"
+    },
+    "PickVolunteer": {
+      "Type": "Pass",
+      "Parameters": {"vol.$": "States.ArrayGetItem($.cfg.volunteers, $.attempt)"},
+      "ResultPath": "$.picked",
+      "Next": "AwaitAck"
+    },
+    "AwaitAck": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke.waitForTaskToken",
+      "Parameters": {
+        "FunctionName": "${NotifyVolunteerFnArn}",
+        "Payload": {
+          "stage": "ACK",
+          "taskToken.$": "$$.Task.Token",
+          "incident_id.$": "$.incident_id",
+          "zone_name_hi.$": "$.zone_name_hi",
+          "attempt.$": "$.attempt",
+          "vol.$": "$.picked.vol",
+          "brief.$": "$.brief",
+          "imd.$": "$.imd",
+          "demo_mode.$": "$.cfg.demo_mode"
+        }
+      },
+      "TimeoutSecondsPath": "$.cfg.ackTimeoutSeconds",
+      "ResultPath": "$.ack",
+      "Retry": [
+        {
+          "ErrorEquals": ["Lambda.ServiceException", "Lambda.AWSLambdaException", "Lambda.SdkClientException", "Lambda.TooManyRequestsException"],
+          "IntervalSeconds": 1,
+          "MaxAttempts": 2,
+          "BackoffRate": 2
+        }
+      ],
+      "Catch": [
+        {"ErrorEquals": ["States.Timeout", "Declined", "Undeliverable"], "ResultPath": "$.ack_error", "Next": "NextVolunteer"},
+        {"ErrorEquals": ["States.ALL"], "ResultPath": "$.ack_error", "Next": "NextVolunteer"}
+      ],
+      "Next": "MarkAcked"
+    },
+    "NextVolunteer": {
+      "Type": "Pass",
+      "Comment": "attempt + 1 (the state is rebuilt because a Pass state cannot write a bare number to a path)",
+      "Parameters": {
+        "incident_id.$": "$.incident_id",
+        "zone_id.$": "$.zone_id",
+        "zone_name_hi.$": "$.zone_name_hi",
+        "imd.$": "$.imd",
+        "shelters.$": "$.shelters",
+        "cfg.$": "$.cfg",
+        "brief.$": "$.brief",
+        "attempt.$": "States.MathAdd($.attempt, 1)"
+      },
+      "Next": "HaveMoreVolunteers"
+    },
+    "HaveMoreVolunteers": {
+      "Type": "Choice",
+      "Choices": [{"Variable": "$.attempt", "NumericLessThan": 3, "Next": "PickVolunteer"}],
+      "Default": "MarkUnclaimed"
+    },
+    "MarkUnclaimed": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::dynamodb:updateItem",
+      "Parameters": {
+        "TableName": "${IncidentsTableName}",
+        "Key": {"incident_id": {"S.$": "$.incident_id"}},
+        "UpdateExpression": "SET #s = :s, updated_at = :u REMOVE ack_token",
+        "ExpressionAttributeNames": {"#s": "status"},
+        "ExpressionAttributeValues": {":s": {"S": "ESCALATED_UNCLAIMED"}, ":u": {"S.$": "$$.State.EnteredTime"}}
+      },
+      "ResultPath": null,
+      "Retry": [{"ErrorEquals": ["States.TaskFailed"], "IntervalSeconds": 1, "MaxAttempts": 2, "BackoffRate": 2}],
+      "Next": "AlertCoordinator"
+    },
+    "AlertCoordinator": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "${NotifyVolunteerFnArn}",
+        "Payload": {
+          "stage": "COORDINATOR",
+          "incident_id.$": "$.incident_id",
+          "zone_name_hi.$": "$.zone_name_hi",
+          "attempt.$": "$.attempt",
+          "vol.$": "$.cfg.coordinator",
+          "brief.$": "$.brief",
+          "imd.$": "$.imd",
+          "demo_mode.$": "$.cfg.demo_mode"
+        }
+      },
+      "ResultPath": null,
+      "Retry": [
+        {
+          "ErrorEquals": ["Lambda.ServiceException", "Lambda.AWSLambdaException", "Lambda.SdkClientException", "Lambda.TooManyRequestsException"],
+          "IntervalSeconds": 1,
+          "MaxAttempts": 2,
+          "BackoffRate": 2
+        }
+      ],
+      "Catch": [{"ErrorEquals": ["States.ALL"], "ResultPath": "$.coordinator_error", "Next": "Done"}],
+      "Next": "Done"
+    },
+    "MarkAcked": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::dynamodb:updateItem",
+      "Parameters": {
+        "TableName": "${IncidentsTableName}",
+        "Key": {"incident_id": {"S.$": "$.incident_id"}},
+        "UpdateExpression": "SET #s = :s, acked_by = :by, acked_at = :at, updated_at = :u",
+        "ExpressionAttributeNames": {"#s": "status"},
+        "ExpressionAttributeValues": {
+          ":s": {"S": "ACKED"},
+          ":by": {"S.$": "$.picked.vol.id"},
+          ":at": {"S.$": "$.ack.acked_at"},
+          ":u": {"S.$": "$$.State.EnteredTime"}
+        }
+      },
+      "ResultPath": null,
+      "Retry": [{"ErrorEquals": ["States.TaskFailed"], "IntervalSeconds": 1, "MaxAttempts": 2, "BackoffRate": 2}],
+      "Next": "AwaitDelivered"
+    },
+    "AwaitDelivered": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke.waitForTaskToken",
+      "Parameters": {
+        "FunctionName": "${NotifyVolunteerFnArn}",
+        "Payload": {
+          "stage": "DELIVER",
+          "taskToken.$": "$$.Task.Token",
+          "incident_id.$": "$.incident_id",
+          "zone_name_hi.$": "$.zone_name_hi",
+          "attempt.$": "$.attempt",
+          "vol.$": "$.picked.vol",
+          "brief.$": "$.brief",
+          "imd.$": "$.imd",
+          "demo_mode.$": "$.cfg.demo_mode"
+        }
+      },
+      "TimeoutSecondsPath": "$.cfg.deliverTimeoutSeconds",
+      "ResultPath": "$.delivery",
+      "Retry": [
+        {
+          "ErrorEquals": ["Lambda.ServiceException", "Lambda.AWSLambdaException", "Lambda.SdkClientException", "Lambda.TooManyRequestsException"],
+          "IntervalSeconds": 1,
+          "MaxAttempts": 2,
+          "BackoffRate": 2
+        }
+      ],
+      "Catch": [
+        {"ErrorEquals": ["States.Timeout"], "ResultPath": "$.delivery_error", "Next": "MarkOverdue"},
+        {"ErrorEquals": ["States.ALL"], "ResultPath": "$.delivery_error", "Next": "MarkOverdue"}
+      ],
+      "Next": "MarkDelivered"
+    },
+    "MarkDelivered": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::dynamodb:updateItem",
+      "Parameters": {
+        "TableName": "${IncidentsTableName}",
+        "Key": {"incident_id": {"S.$": "$.incident_id"}},
+        "UpdateExpression": "SET #s = :s, delivered_at = :at, updated_at = :u REMOVE deliver_token",
+        "ExpressionAttributeNames": {"#s": "status"},
+        "ExpressionAttributeValues": {
+          ":s": {"S": "DELIVERED"},
+          ":at": {"S.$": "$.delivery.delivered_at"},
+          ":u": {"S.$": "$$.State.EnteredTime"}
+        }
+      },
+      "ResultPath": null,
+      "Retry": [{"ErrorEquals": ["States.TaskFailed"], "IntervalSeconds": 1, "MaxAttempts": 2, "BackoffRate": 2}],
+      "Next": "Done"
+    },
+    "MarkOverdue": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::dynamodb:updateItem",
+      "Parameters": {
+        "TableName": "${IncidentsTableName}",
+        "Key": {"incident_id": {"S.$": "$.incident_id"}},
+        "UpdateExpression": "SET #s = :s, updated_at = :u REMOVE deliver_token",
+        "ExpressionAttributeNames": {"#s": "status"},
+        "ExpressionAttributeValues": {":s": {"S": "DELIVERY_OVERDUE"}, ":u": {"S.$": "$$.State.EnteredTime"}}
+      },
+      "ResultPath": null,
+      "Retry": [{"ErrorEquals": ["States.TaskFailed"], "IntervalSeconds": 1, "MaxAttempts": 2, "BackoffRate": 2}],
+      "Next": "Done"
+    },
+    "Done": {"Type": "Succeed"}
+  }
+}

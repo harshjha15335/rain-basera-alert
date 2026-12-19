@@ -71,9 +71,13 @@ def param_name(suffix: str) -> str:
     return f"{prefix}/{suffix.lstrip('/')}"
 
 
-def _get(suffix: str, *, decrypt: bool = False, max_age: int = SECRET_MAX_AGE_S) -> str:
+def _get(
+    suffix: str, *, decrypt: bool = False, max_age: int = SECRET_MAX_AGE_S, force_fetch: bool = False
+) -> str:
     try:
-        value = parameters.get_parameter(param_name(suffix), decrypt=decrypt, max_age=max_age)
+        value = parameters.get_parameter(
+            param_name(suffix), decrypt=decrypt, max_age=max_age, force_fetch=force_fetch
+        )
     except parameters.exceptions.GetParameterError as exc:
         raise ConfigError(f"cannot read SSM parameter {param_name(suffix)}: {exc}") from exc
     if not isinstance(value, str) or not value.strip():
@@ -97,13 +101,13 @@ def webhook_secret() -> str:
     return _get("telegram/webhook_secret", decrypt=True)
 
 
-def _flag(suffix: str, on_values: frozenset[str]) -> bool:
-    return _get(suffix, max_age=FLAG_MAX_AGE_S).lower() in on_values
+def _flag(suffix: str, on_values: frozenset[str], fresh: bool = False) -> bool:
+    return _get(suffix, max_age=FLAG_MAX_AGE_S, force_fetch=fresh).lower() in on_values
 
 
-def demo_mode() -> bool:
-    """True only for an explicit 'true'. Anything else, including a read error, is caught by callers."""
-    return _flag("demo_mode", frozenset({"true"}))
+def demo_mode(fresh: bool = False) -> bool:
+    """True only for an explicit 'true'. ``fresh`` skips the 30 s cache (used before a forced trip)."""
+    return _flag("demo_mode", frozenset({"true"}), fresh)
 
 
 def kill_switch_on() -> bool:
