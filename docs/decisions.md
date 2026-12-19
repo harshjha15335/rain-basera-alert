@@ -23,6 +23,13 @@
 | C6 | Incident statuses `OPEN`, `AWAITING_ACK`, `AWAITING_DELIVERY` | The blueprint's conditional update tests `:awaiting`, but the blueprint doesn't name that status |
 | C7 | `status_response.schema.json` written from the board's needs | The blueprint names the file but gives no example. Every object is closed, so task tokens, chat ids and transcripts cannot reach the public board |
 
+## Data
+
+| # | Decision | Why |
+| --- | --- | --- |
+| D1 | Normals request `models=era5` explicitly | The blueprint says ERA5. The archive default (`best_match`) blends ERA5 with ERA5-Land, does not equal either, and its blend can change between runs |
+| D2 | Normals come from the ERA5 cell at 28.5 N, 77.25 E (0.25 deg grid). The LIVE forecast snaps to 28.576 N, 77.187 E | This is the cell ERA5 returns for the requested point. Departures therefore mix two models and two grid cells. For 1991-2020, ERA5's mean January minimum is 8.6 degC against 7.9 degC for ERA5-Land at the forecast's cell. Treat departures as approximate; this is one reason the result is labelled DERIVED and never shown as an IMD declaration |
+
 ## Still to do in later phases
 
 - `StatusFn` needs `ssm:GetParameter` on `/rainbasera/demo_mode`, `/rainbasera/kill_switch` and `/rainbasera/zones`. The blueprint's IAM table gives it DynamoDB only (Phase 2).
