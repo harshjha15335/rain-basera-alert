@@ -34,14 +34,18 @@
       "type": "object",
       "additionalProperties": false,
       "required": [
-        "station", "fetched_at", "model_time", "source",
+        "station", "fetched_at", "target_date", "source",
         "tmin_tonight_c", "tmin_label", "normal_c", "normal_label", "departure_c",
         "imd_level", "stale", "disclaimer"
       ],
       "properties": {
         "station": {"type": "string"},
         "fetched_at": {"$ref": "#/$defs/timestamp"},
-        "model_time": {"type": ["string", "null"]},
+        "target_date": {
+          "description": "Calendar date whose forecast daily minimum is tonight's minimum: the morning after the night (night_date + 1).",
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
         "source": {"const": "open-meteo"},
         "tmin_tonight_c": {"type": ["number", "null"]},
         "tmin_label": {"const": "LIVE"},
@@ -50,7 +54,7 @@
         "departure_c": {"type": ["number", "null"]},
         "imd_level": {"$ref": "#/$defs/imd_level"},
         "stale": {
-          "description": "True when the reading is missing, its model time is over 12 h old, or imd_level is UNKNOWN. A stale reading never trips.",
+          "description": "True when imd_level is UNKNOWN, tmin is missing, or fetched_at is more than 90 min old (three missed 30-min pulls). A stale reading never trips. Open-Meteo returns no model-run time, so freshness is judged on fetched_at.",
           "type": "boolean"
         },
         "disclaimer": {"type": "string", "minLength": 1}

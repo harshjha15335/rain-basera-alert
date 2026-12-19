@@ -9,6 +9,10 @@ Plain dataclasses, stdlib only: Lambda code ships no compiled packages, so no Py
 ``DispatchInput`` must stay in step with ``contracts/dispatch_input.schema.json``;
 ``tests/unit/test_contracts.py`` checks both against the same example.
 
+Weather semantics: ``tmin_tonight_c`` is the forecast daily minimum for ``target_date``, the calendar
+date of the morning that ends the night (``night_date + 1``). Open-Meteo's ``daily[0]`` is the minimum
+of the morning that has already passed, so ingest must never use it for tonight.
+
 All timestamps are ISO-8601 strings with an explicit offset (IST, ``+05:30``). Use ``iso_ist()`` to
 write them and ``parse_ts()`` to read them.
 """
@@ -18,7 +22,7 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from enum import StrEnum
 from typing import Any
@@ -32,8 +36,10 @@ __all__ = [
     "ACK_TIMEOUT_S",
     "DELIVER_TIMEOUT_DEMO_S",
     "DELIVER_TIMEOUT_S",
+    "DEMO_FORCED",
     "MIN_VOLUNTEERS",
     "STATION_DELHI",
+    "WEATHER_STALE_AFTER",
     "BriefSource",
     "ContractError",
     "DataLabel",
@@ -49,6 +55,7 @@ __all__ = [
     "WeatherReading",
     "iso_ist",
     "parse_ts",
+    "target_date_for_night",
     "to_item",
 ]
 
@@ -63,7 +70,17 @@ DELIVER_TIMEOUT_DEMO_S = 45
 # PickVolunteer indexes cfg.volunteers with attempt 0, 1, 2 before escalating.
 MIN_VOLUNTEERS = 3
 
+# Ingest runs every 30 min; three missed pulls make the reading STALE (never trips, board shows STALE).
+WEATHER_STALE_AFTER = timedelta(minutes=90)
+
+# imd.basis of a demo_trip.py dispatch: the level is forced, tmin/normal/departure stay the real values.
+DEMO_FORCED = "DEMO_FORCED"
+
 _INCIDENT_ID = re.compile(r"^(?P<zone>[A-Z0-9][A-Z0-9-]*)#(?P<night>\d{4}-\d{2}-\d{2})$")
+_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+_BASIS = re.compile(
+    r"^(NONE|DEMO_FORCED|(ACTUAL_LE_2|ACTUAL_LE_4|DEPARTURE)(\+(ACTUAL_LE_2|ACTUAL_LE_4|DEPARTURE))*)$"
+)
 
 
 class ContractError(ValueError):
@@ -123,6 +140,12 @@ def parse_ts(value: str) -> datetime:
     if dt.tzinfo is None or dt.utcoffset() is None:
         raise ContractError(f"timestamp has no offset: {value!r}")
     return dt
+
+
+def target_date_for_night(night: date | str) -> str:
+    """The date whose daily minimum is 'tonight's minimum': the morning after night_date."""
+    d = date.fromisoformat(night) if isinstance(night, str) else night
+    return (d + timedelta(days=1)).isoformat()
 
 
 def _num(value: Any) -> float | None:
@@ -270,30 +293,38 @@ class WeatherReading:
 
     station: str
     fetched_at: str
+    target_date: str
     tmin_tonight_c: float | None
     normal_c: float | None
     departure_c: float | None
     imd_level: ImdLevel
     expires_at: int
-    model_time: str | None = None
     source: str = "open-meteo"
     data_label: DataLabel = DataLabel.LIVE
 
     def __post_init__(self) -> None:
         parse_ts(self.fetched_at)
+        if not _DATE.match(self.target_date):
+            raise ContractError(f"target_date must be YYYY-MM-DD, got {self.target_date!r}")
         if self.tmin_tonight_c is None and self.imd_level is not ImdLevel.UNKNOWN:
             raise ContractError("a reading without tmin must have imd_level UNKNOWN")
+
+    def is_stale(self, now: datetime) -> bool:
+        """A missing or old reading never trips; the board shows STALE."""
+        if self.imd_level is ImdLevel.UNKNOWN or self.tmin_tonight_c is None:
+            return True
+        return now - parse_ts(self.fetched_at) > WEATHER_STALE_AFTER
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "station": self.station,
             "fetched_at": self.fetched_at,
+            "target_date": self.target_date,
             "tmin_tonight_c": self.tmin_tonight_c,
             "normal_c": self.normal_c,
             "departure_c": self.departure_c,
             "imd_level": self.imd_level.value,
             "expires_at": self.expires_at,
-            "model_time": self.model_time,
             "source": self.source,
             "data_label": self.data_label.value,
         }
@@ -307,12 +338,12 @@ class WeatherReading:
             return cls(
                 station=str(_req(data, "station")),
                 fetched_at=str(_req(data, "fetched_at")),
+                target_date=str(_req(data, "target_date")),
                 tmin_tonight_c=_num(data.get("tmin_tonight_c")),
                 normal_c=_num(data.get("normal_c")),
                 departure_c=_num(data.get("departure_c")),
                 imd_level=ImdLevel(_req(data, "imd_level")),
                 expires_at=_int(_req(data, "expires_at")),  # type: ignore[arg-type]
-                model_time=data.get("model_time"),
                 source=str(data.get("source", "open-meteo")),
                 data_label=DataLabel(data.get("data_label", DataLabel.LIVE)),
             )
@@ -449,10 +480,23 @@ class ImdSnapshot:
     def __post_init__(self) -> None:
         if self.level is ImdLevel.UNKNOWN:
             raise ContractError("an incident is never dispatched on UNKNOWN weather")
+        if not _BASIS.match(self.basis):
+            raise ContractError(f"unknown imd basis {self.basis!r}")
+        if self.basis == DEMO_FORCED and self.level not in (ImdLevel.COLD_WAVE, ImdLevel.SEVERE):
+            raise ContractError("a forced level must be COLD_WAVE or SEVERE")
+
+    @property
+    def forced(self) -> bool:
+        return self.basis == DEMO_FORCED
 
     @classmethod
     def from_result(cls, result: ImdResult) -> ImdSnapshot:
         return cls(result.level, result.tmin_c, result.normal_c, result.departure_c, result.basis)
+
+    @classmethod
+    def forced_from(cls, result: ImdResult, level: ImdLevel) -> ImdSnapshot:
+        """demo_trip.py: force the level, keep the real LIVE temperature, normal and departure."""
+        return cls(level, result.tmin_c, result.normal_c, result.departure_c, DEMO_FORCED)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -544,6 +588,7 @@ class DispatchConfig:
     """``$.cfg`` of the execution input. JSON keys keep the blueprint's camelCase timeout names."""
 
     volunteers: tuple[Volunteer, ...]
+    coordinator: Volunteer  # AlertCoordinator target after 3 failed attempts (ESCALATED_UNCLAIMED)
     ack_timeout_seconds: int = ACK_TIMEOUT_S
     deliver_timeout_seconds: int = DELIVER_TIMEOUT_S
     demo_mode: bool = False
@@ -557,14 +602,20 @@ class DispatchConfig:
             raise ContractError("timeouts must be at least 1 second")
 
     @classmethod
-    def for_mode(cls, volunteers: list[Volunteer] | tuple[Volunteer, ...], demo_mode: bool) -> DispatchConfig:
+    def for_mode(
+        cls,
+        volunteers: list[Volunteer] | tuple[Volunteer, ...],
+        coordinator: Volunteer,
+        demo_mode: bool,
+    ) -> DispatchConfig:
         if demo_mode:
-            return cls(tuple(volunteers), ACK_TIMEOUT_DEMO_S, DELIVER_TIMEOUT_DEMO_S, True)
-        return cls(tuple(volunteers), ACK_TIMEOUT_S, DELIVER_TIMEOUT_S, False)
+            return cls(tuple(volunteers), coordinator, ACK_TIMEOUT_DEMO_S, DELIVER_TIMEOUT_DEMO_S, True)
+        return cls(tuple(volunteers), coordinator, ACK_TIMEOUT_S, DELIVER_TIMEOUT_S, False)
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "volunteers": [v.to_dict() for v in self.volunteers],
+            "coordinator": self.coordinator.to_dict(),
             "ackTimeoutSeconds": self.ack_timeout_seconds,
             "deliverTimeoutSeconds": self.deliver_timeout_seconds,
             "demo_mode": self.demo_mode,
@@ -574,6 +625,7 @@ class DispatchConfig:
     def from_dict(cls, data: Mapping[str, Any]) -> DispatchConfig:
         return cls(
             volunteers=tuple(Volunteer.from_dict(v) for v in _req(data, "volunteers")),
+            coordinator=Volunteer.from_dict(_req(data, "coordinator")),
             ack_timeout_seconds=_int(_req(data, "ackTimeoutSeconds")),  # type: ignore[arg-type]
             deliver_timeout_seconds=_int(_req(data, "deliverTimeoutSeconds")),  # type: ignore[arg-type]
             demo_mode=bool(_req(data, "demo_mode")),
@@ -599,6 +651,8 @@ class DispatchInput:
             raise ContractError("a dispatch needs at least one shelter")
         if not self.zone_name_hi.strip():
             raise ContractError("zone_name_hi must not be empty")
+        if self.imd.forced and not self.cfg.demo_mode:
+            raise ContractError("a DEMO_FORCED level is only allowed while demo_mode is on")
 
     @property
     def night_date(self) -> str:

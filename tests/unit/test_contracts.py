@@ -15,6 +15,7 @@ from rb_shared.imd_rule import ImdLevel, classify
 from rb_shared.models import (
     ACK_TIMEOUT_DEMO_S,
     DELIVER_TIMEOUT_DEMO_S,
+    DEMO_FORCED,
     ContractError,
     DispatchConfig,
     DispatchInput,
@@ -26,8 +27,9 @@ from rb_shared.models import (
     WeatherReading,
     iso_ist,
     parse_ts,
+    target_date_for_night,
 )
-from rb_shared.tripwire import IST, make_incident_id, zone_should_trip
+from rb_shared.tripwire import IST, make_incident_id, night_date, zone_should_trip
 
 CONTRACTS = Path(__file__).resolve().parents[2] / "contracts"
 
@@ -46,6 +48,9 @@ DISPATCH = validator("dispatch_input.schema.json")
 STATUS = validator("status_response.schema.json")
 DISPATCH_EXAMPLE = load("examples/dispatch_input.example.json")
 STATUS_EXAMPLE = load("examples/status_response.example.json")
+
+
+COORDINATOR = Volunteer("C1", "Demo Coordinator", 1000000009)
 
 
 def errors(v: Draft202012Validator, payload: dict) -> list[str]:
@@ -106,7 +111,7 @@ def test_dispatch_built_from_live_objects_matches_schema():
         zone_name_hi="मध्य दिल्ली",
         imd=ImdSnapshot.from_result(imd),
         shelters=tuple(s.snapshot() for s in shelters),
-        cfg=DispatchConfig.for_mode(vols, demo_mode=True),
+        cfg=DispatchConfig.for_mode(vols, COORDINATOR, demo_mode=True),
     )
     payload = di.to_dict()
     assert errors(DISPATCH, payload) == []
@@ -140,6 +145,9 @@ BAD_DISPATCH = {
     "task token smuggled into cfg": _mutate(["cfg", "taskToken"], "AQB..."),
     "zero timeout": _mutate(["cfg", "ackTimeoutSeconds"], 0),
     "lower-case incident id": _mutate(["incident_id"], "dl-central#2026-12-19"),
+    "no coordinator": _mutate(["cfg", "coordinator"], delete=True),
+    "coordinator without chat_id": _mutate(["cfg", "coordinator", "chat_id"], delete=True),
+    "forced level outside demo mode": _mutate(["imd", "basis"], DEMO_FORCED),
 }
 
 
@@ -148,20 +156,11 @@ def test_schema_rejects_bad_dispatch(case):
     assert errors(DISPATCH, BAD_DISPATCH[case]), case
 
 
-@pytest.mark.parametrize(
-    "case",
-    [
-        "missing zone_name_hi",
-        "UNKNOWN level",
-        "negative beds",
-        "LIVE shelter",
-        "naive timestamp",
-        "no shelters",
-        "two volunteers",
-        "volunteer without chat_id",
-        "zero timeout",
-    ],
-)
+# The model ignores unknown keys (only the closed schema rejects them); every other bad case fails both.
+MODEL_CATCHES = [c for c in BAD_DISPATCH if c != "task token smuggled into cfg"]
+
+
+@pytest.mark.parametrize("case", MODEL_CATCHES)
 def test_model_rejects_bad_dispatch(case):
     with pytest.raises(ContractError):
         DispatchInput.from_dict(BAD_DISPATCH[case])
@@ -269,8 +268,8 @@ def test_incident_id_must_match_zone_and_night():
 def test_weather_reading_unknown_when_tmin_missing():
     station, at = "DELHI_28.58_77.21", "2026-12-20T00:30:02+05:30"
     with pytest.raises(ContractError):
-        WeatherReading(station, at, None, 7.9, None, ImdLevel.SEVERE, 1)
-    ok = WeatherReading(station, at, None, 7.9, None, ImdLevel.UNKNOWN, 1)
+        WeatherReading(station, at, "2026-12-20", None, 7.9, None, ImdLevel.SEVERE, 1)
+    ok = WeatherReading(station, at, "2026-12-20", None, 7.9, None, ImdLevel.UNKNOWN, 1)
     assert WeatherReading.from_dict(ok.to_item()) == ok
 
 
@@ -309,3 +308,88 @@ def test_timestamps_must_be_aware():
     assert iso_ist(datetime(2026, 12, 19, 16, 40, 12, 999, tzinfo=IST).astimezone(IST)) == (
         "2026-12-19T16:40:12+05:30"
     )
+
+
+# --------------------------------------------------------------------------- review fixes 1-4
+
+
+def _demo_payload(level: str = "SEVERE") -> dict:
+    payload = copy.deepcopy(DISPATCH_EXAMPLE)
+    payload["cfg"]["demo_mode"] = True
+    payload["imd"]["level"] = level
+    payload["imd"]["basis"] = DEMO_FORCED
+    return payload
+
+
+def test_fix1_forced_level_is_valid_in_demo_mode():
+    payload = _demo_payload()
+    assert errors(DISPATCH, payload) == []
+    model = DispatchInput.from_dict(payload)
+    assert model.imd.forced and model.to_dict() == payload
+
+
+def test_fix1_forced_keeps_the_real_temperature():
+    real = classify(8.9, 13.2)  # a NORMAL night
+    assert real.level is ImdLevel.NORMAL
+    snap = ImdSnapshot.forced_from(real, ImdLevel.SEVERE)
+    assert (snap.level, snap.basis) == (ImdLevel.SEVERE, DEMO_FORCED)
+    assert (snap.tmin_c, snap.normal_c, snap.departure_c) == (real.tmin_c, real.normal_c, real.departure_c)
+
+
+def test_fix1_forced_normal_is_rejected():
+    assert errors(DISPATCH, _demo_payload("NORMAL"))
+    with pytest.raises(ContractError):
+        DispatchInput.from_dict(_demo_payload("NORMAL"))
+
+
+def test_fix2_coordinator_round_trips():
+    model = DispatchInput.from_dict(DISPATCH_EXAMPLE)
+    assert model.cfg.coordinator == COORDINATOR
+    assert model.to_dict()["cfg"]["coordinator"] == DISPATCH_EXAMPLE["cfg"]["coordinator"]
+
+
+@pytest.mark.parametrize(
+    "night,target",
+    [("2026-12-19", "2026-12-20"), ("2026-12-31", "2027-01-01"), ("2028-02-28", "2028-02-29")],
+)
+def test_fix3_target_date_is_the_morning_after(night, target):
+    assert target_date_for_night(night) == target
+
+
+def test_fix3_target_date_from_a_moment_after_midnight():
+    moment = datetime(2026, 12, 20, 0, 40, tzinfo=IST)  # still the night of the 19th
+    assert target_date_for_night(night_date(moment)) == "2026-12-20"
+
+
+def test_fix3_status_example_targets_the_morning_after_its_incident_night():
+    night = STATUS_EXAMPLE["incidents"][0]["night_date"]
+    assert STATUS_EXAMPLE["weather"]["target_date"] == target_date_for_night(night)
+
+
+def test_fix3_weather_reading_requires_iso_target_date():
+    with pytest.raises(ContractError):
+        WeatherReading("S", "2026-12-20T00:30:02+05:30", "20-12-2026", 3.4, 7.9, -4.5, ImdLevel.COLD_WAVE, 1)
+
+
+def test_fix4_model_time_is_gone():
+    payload = copy.deepcopy(STATUS_EXAMPLE)
+    payload["weather"]["model_time"] = "2026-12-19T18:00:00Z"
+    assert errors(STATUS, payload)
+    assert "model_time" not in WeatherReading.__dataclass_fields__
+
+
+@pytest.mark.parametrize(
+    "minutes_old,level,stale",
+    [
+        (0, ImdLevel.COLD_WAVE, False),
+        (90, ImdLevel.COLD_WAVE, False),
+        (91, ImdLevel.COLD_WAVE, True),
+        (5, ImdLevel.UNKNOWN, True),
+    ],
+)
+def test_fix4_weather_staleness_uses_fetched_at(minutes_old, level, stale):
+    now = datetime(2026, 12, 20, 0, 40, tzinfo=IST)
+    tmin = None if level is ImdLevel.UNKNOWN else 3.4
+    fetched = iso_ist(now - timedelta(minutes=minutes_old))
+    reading = WeatherReading("S", fetched, "2026-12-20", tmin, 7.9, None, level, 1)
+    assert reading.is_stale(now) is stale

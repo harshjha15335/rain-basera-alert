@@ -6,7 +6,7 @@
   "weather": {
     "station": "DELHI_28.58_77.21",
     "fetched_at": "2026-12-20T00:30:02+05:30",
-    "model_time": "2026-12-19T18:00:00Z",
+    "target_date": "2026-12-20",
     "source": "open-meteo",
     "tmin_tonight_c": 3.4,
     "tmin_label": "LIVE",

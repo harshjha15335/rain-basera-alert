@@ -27,9 +27,9 @@
         "normal_c": {"type": ["number", "null"]},
         "departure_c": {"type": ["number", "null"]},
         "basis": {
-          "description": "Output of imd_rule.classify(): one basis, or several joined with '+' in sorted order.",
+          "description": "Output of imd_rule.classify(): one basis, or several joined with '+' in sorted order. DEMO_FORCED marks a demo_trip.py dispatch whose level was forced; tmin_c, normal_c and departure_c stay the real values.",
           "type": "string",
-          "pattern": "^(NONE|(ACTUAL_LE_2|ACTUAL_LE_4|DEPARTURE)(\\+(ACTUAL_LE_2|ACTUAL_LE_4|DEPARTURE))*)$"
+          "pattern": "^(NONE|DEMO_FORCED|(ACTUAL_LE_2|ACTUAL_LE_4|DEPARTURE)(\\+(ACTUAL_LE_2|ACTUAL_LE_4|DEPARTURE))*)$"
         }
       }
     },
@@ -52,22 +52,17 @@
     "cfg": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["volunteers", "ackTimeoutSeconds", "deliverTimeoutSeconds", "demo_mode"],
+      "required": ["volunteers", "coordinator", "ackTimeoutSeconds", "deliverTimeoutSeconds", "demo_mode"],
       "properties": {
         "volunteers": {
           "description": "PickVolunteer reads index 0, 1, 2 before escalating, so at least 3 are required.",
           "type": "array",
           "minItems": 3,
-          "items": {
-            "type": "object",
-            "additionalProperties": false,
-            "required": ["id", "name", "chat_id"],
-            "properties": {
-              "id": {"type": "string", "minLength": 1},
-              "name": {"type": "string", "minLength": 1},
-              "chat_id": {"type": "integer"}
-            }
-          }
+          "items": {"$ref": "#/$defs/person"}
+        },
+        "coordinator": {
+          "description": "Alerted by AlertCoordinator after 3 failed attempts. NotifyVolunteerFn has no SSM access to look this up, so it travels in the input.",
+          "$ref": "#/$defs/person"
         },
         "ackTimeoutSeconds": {"type": "integer", "minimum": 1},
         "deliverTimeoutSeconds": {"type": "integer", "minimum": 1},
@@ -75,7 +70,29 @@
       }
     }
   },
+  "allOf": [
+    {
+      "description": "A forced level is only allowed in demo mode.",
+      "if": {"properties": {"cfg": {"properties": {"demo_mode": {"const": false}}}}},
+      "then": {"properties": {"imd": {"properties": {"basis": {"not": {"const": "DEMO_FORCED"}}}}}}
+    },
+    {
+      "description": "A forced level must be COLD_WAVE or SEVERE.",
+      "if": {"properties": {"imd": {"properties": {"basis": {"const": "DEMO_FORCED"}}}}},
+      "then": {"properties": {"imd": {"properties": {"level": {"enum": ["COLD_WAVE", "SEVERE"]}}}}}
+    }
+  ],
   "$defs": {
+    "person": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "chat_id"],
+      "properties": {
+        "id": {"type": "string", "minLength": 1},
+        "name": {"type": "string", "minLength": 1},
+        "chat_id": {"type": "integer"}
+      }
+    },
     "timestamp": {
       "description": "ISO-8601 with an explicit offset, e.g. 2026-12-19T22:10:00+05:30.",
       "type": "string",
