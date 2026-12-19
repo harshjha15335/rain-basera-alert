@@ -96,3 +96,8 @@ def test_deploy_web_uploads_no_cache_and_invalidates(stack, monkeypatch, capsys)
     body = s3.get_object(Bucket="rb-web-test", Key="index.html")["Body"].read().decode("utf-8")
     assert body == HTML
     assert "I1" in capsys.readouterr().out
+
+
+def test_live_badge_only_next_to_a_reading():
+    """Seen in the local run: LIVE sat next to "—" when Open-Meteo returned nothing."""
+    assert "w.tmin_tonight_c === null" in JS and '"no reading"' in JS

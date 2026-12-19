@@ -112,7 +112,9 @@ def notify(event: dict[str, Any]) -> dict[str, Any]:
                     ]
                 ]
             )
-            telegram.send_message(bot, chat_id, demo + brief.get("brief_text", ""), keyboard)
+            text = brief.get("brief_text", "")
+            tag = "" if "डेमो" in text else demo  # a demo brief already says so: one label is enough
+            telegram.send_message(bot, chat_id, tag + text, keyboard)
             audio = _audio(brief.get("audio_key"))
             if audio:
                 try:

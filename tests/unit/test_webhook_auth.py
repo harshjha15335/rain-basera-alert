@@ -197,7 +197,7 @@ def test_double_tap_with_new_update_ids_has_one_winner(stack, wh, ctx, sfn):
     assert _call(wh, ctx, _tap(12, f"a|{INCIDENT}|0", VOL1)) == 200
     assert _call(wh, ctx, _tap(13, f"a|{INCIDENT}|0", VOL1)) == 200
     assert spy.names() == ["SendTaskSuccess"]
-    assert stack.tg.texts() == [T.ACK_THANKS, T.TAKEN_BY_OTHER]
+    assert stack.tg.texts() == [T.ACK_THANKS, T.ALREADY_YOURS]
 
 
 def test_late_tap_after_escalation_is_rejected(stack, wh, ctx, sfn):
@@ -223,7 +223,7 @@ def test_late_tap_after_all_volunteers_escalated_is_rejected(stack, wh, ctx, sfn
     )
     assert _call(wh, ctx, _tap(15, f"a|{INCIDENT}|2", VOL3)) == 200
     assert spy.calls == []
-    assert stack.tg.texts() == [T.TAKEN_BY_OTHER]
+    assert stack.tg.texts() == [T.REQUEST_EXPIRED]
     assert _incident(stack)["status"] == "ESCALATED_UNCLAIMED"
 
 
@@ -285,7 +285,7 @@ def test_delivered_sends_task_success_once(stack, wh, ctx, sfn):
     assert spy.names() == ["SendTaskSuccess"]
     assert set(json.loads(spy.calls[0][1]["output"])) == {"delivered_at"}
     assert _incident(stack)["status"] == "DELIVERED"
-    assert stack.tg.texts() == [T.DELIVERED_THANKS, T.TAKEN_BY_OTHER]
+    assert stack.tg.texts() == [T.DELIVERED_THANKS, T.ALREADY_DELIVERED]
 
 
 def test_delivered_by_another_volunteer_is_rejected(stack, wh, ctx, sfn):
@@ -395,3 +395,16 @@ def test_voice_note_of_15_seconds_or_more_is_politely_rejected(stack, wh, ctx, t
 def test_voice_from_unknown_sender_is_not_transcribed(stack, wh, ctx, transcribe):
     assert _call(wh, ctx, _msg(42, 3000000002, voice={"file_id": "F3", "duration": 3})) == 200
     assert stack.tg.texts() == [T.UNKNOWN_STAFF]
+
+
+def test_own_repeat_tap_is_told_it_already_has_the_request(stack, wh, ctx, sfn):
+    """Seen in the local run: V2's second tap said "now with someone else" although V2 held it."""
+    stub, spy = sfn
+    _awaiting_ack(stack, attempt=1, volunteer=VOL2)
+    stub.add_response("send_task_success", {}, {"taskToken": TOKEN_ACK, "output": ANY})
+    _call(wh, ctx, _tap(60, f"a|{INCIDENT}|1", VOL2))
+    _call(wh, ctx, _tap(61, f"a|{INCIDENT}|1", VOL2))  # On my way again
+    _call(wh, ctx, _tap(62, f"n|{INCIDENT}|1", VOL2))  # Can't, after claiming
+    _call(wh, ctx, _tap(63, f"a|{INCIDENT}|0", VOL1))  # someone else
+    assert spy.names() == ["SendTaskSuccess"]
+    assert stack.tg.texts() == [T.ACK_THANKS, T.ALREADY_YOURS, T.ALREADY_YOURS, T.TAKEN_BY_OTHER]

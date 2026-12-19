@@ -128,3 +128,16 @@ def test_unreachable_coordinator_does_not_fail_the_execution(stack, nv, ctx):
 def test_warmup_does_nothing(stack, nv, ctx):
     assert nv.handler({"warmup": True}, ctx) == {"status": "WARM"}
     assert stack.tg.calls == []
+
+
+def test_demo_brief_is_not_labelled_twice(stack, nv, ctx):
+    """Seen in the local run: "[DEMO MODE] डेमो अभ्यास: ..." carried two demo labels."""
+    demo_brief = {**BRIEF, "brief_text": "डेमो अभ्यास: " + BRIEF["brief_text"]}
+    nv.handler(_event(demo_mode=True, brief=demo_brief), ctx)
+    assert stack.tg.texts() == [demo_brief["brief_text"]]
+
+
+def test_static_sfn_brief_still_gets_the_demo_tag(stack, nv, ctx):
+    static = {**BRIEF, "brief_source": "STATIC_SFN"}  # UseStaticBrief has no demo wording
+    nv.handler(_event(demo_mode=True, brief=static), ctx)
+    assert stack.tg.texts() == [T.DEMO_TAG + BRIEF["brief_text"]]

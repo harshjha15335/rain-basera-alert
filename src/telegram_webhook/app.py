@@ -125,6 +125,24 @@ def _revert_ack(incident_id: str, attempt: int, claimed: IncidentStatus) -> None
             raise
 
 
+_HELD = {IncidentStatus.ACKED, IncidentStatus.AWAITING_DELIVERY, IncidentStatus.DELIVERY_OVERDUE}
+
+
+def _rejected_reply(incident_id: str, from_id: int) -> str:
+    """Reply to a tap that lost the claim: was it this volunteer's own repeat, or someone else's turn?"""
+    item = _incidents().get_item(Key={"incident_id": incident_id}).get("Item") or {}
+    if item.get("current_volunteer") is None or int(item["current_volunteer"]) != from_id:
+        return T.TAKEN_BY_OTHER
+    status = item.get("status")
+    if status == IncidentStatus.ESCALATED_UNCLAIMED.value:
+        return T.REQUEST_EXPIRED
+    if status == IncidentStatus.DELIVERED.value:
+        return T.ALREADY_DELIVERED
+    if status in {s.value for s in _HELD}:
+        return T.ALREADY_YOURS
+    return T.TAKEN_BY_OTHER
+
+
 def on_ack_or_decline(kind: str, incident_id: str, attempt: int, from_id: int) -> str:
     next_status = IncidentStatus.ACKED if kind == "a" else IncidentStatus.DISPATCHING
     token = _claim(incident_id, attempt, from_id, next_status)
@@ -132,7 +150,7 @@ def on_ack_or_decline(kind: str, incident_id: str, attempt: int, from_id: int) -
         logger.info(
             "ack_duplicate_ignored", extra={"incident_id": incident_id, "attempt": attempt, "kind": kind}
         )
-        return T.TAKEN_BY_OTHER
+        return _rejected_reply(incident_id, from_id)
     try:
         if kind == "a":
             output = {"acked_at": iso_ist(_now())}
@@ -172,7 +190,7 @@ def on_delivered(incident_id: str, from_id: int) -> str:
     except ClientError as exc:
         if exc.response["Error"]["Code"] == "ConditionalCheckFailedException":
             logger.info("ack_duplicate_ignored", extra={"incident_id": incident_id, "kind": "d"})
-            return T.TAKEN_BY_OTHER
+            return _rejected_reply(incident_id, from_id)
         raise
     try:
         output = {"delivered_at": iso_ist(_now())}

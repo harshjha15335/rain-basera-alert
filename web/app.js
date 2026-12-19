@@ -90,8 +90,12 @@ function renderWeather(w) {
   ]);
   const temps = el("div", { cls: "temps" }, [
     el("div", null, [
-      el("span", { cls: "temp-label" }, [document.createTextNode("Min tonight "), badge("LIVE", "badge-live")]),
-      el("span", { cls: "temp-main", text: fmtTemp(w.tmin_tonight_c) }),
+      // A LIVE badge only next to an actual reading: a missing value is not live data.
+      w.tmin_tonight_c === null
+        ? el("span", { cls: "temp-label", text: "Min tonight" })
+        : el("span", { cls: "temp-label" }, [document.createTextNode("Min tonight "), badge("LIVE", "badge-live")]),
+      el("span", { cls: w.tmin_tonight_c === null ? "temp-small" : "temp-main",
+        text: w.tmin_tonight_c === null ? "no reading" : fmtTemp(w.tmin_tonight_c) }),
     ]),
     el("div", null, [
       el("span", { cls: "temp-label" }, [document.createTextNode("Normal "), badge("DERIVED", "badge-derived")]),
