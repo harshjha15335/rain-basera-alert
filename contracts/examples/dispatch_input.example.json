@@ -1,0 +1,21 @@
+{
+  "incident_id": "DL-CENTRAL#2026-12-19",
+  "zone_id": "DL-CENTRAL",
+  "zone_name_hi": "मध्य दिल्ली",
+  "imd": {"level": "COLD_WAVE", "tmin_c": 3.4, "normal_c": 7.9, "departure_c": -4.5, "basis": "ACTUAL_LE_4+DEPARTURE"},
+  "shelters": [
+    {"shelter_id": "SH#DL-CENTRAL-01", "name": "Demo Shelter Central-01", "free_beds": 0, "reported_at": "2026-12-19T21:40:00+05:30", "data_label": "SIMULATED"},
+    {"shelter_id": "SH#DL-CENTRAL-02", "name": "Demo Shelter Central-02", "free_beds": 0, "reported_at": "2026-12-19T22:05:00+05:30", "data_label": "SIMULATED"},
+    {"shelter_id": "SH#DL-CENTRAL-03", "name": "Demo Shelter Central-03", "free_beds": 0, "reported_at": "2026-12-19T22:10:00+05:30", "data_label": "SIMULATED"}
+  ],
+  "cfg": {
+    "volunteers": [
+      {"id": "V1", "name": "Demo Volunteer 1", "chat_id": 1000000001},
+      {"id": "V2", "name": "Demo Volunteer 2", "chat_id": 1000000002},
+      {"id": "V3", "name": "Demo Volunteer 3", "chat_id": 1000000003}
+    ],
+    "ackTimeoutSeconds": 600,
+    "deliverTimeoutSeconds": 7200,
+    "demo_mode": false
+  }
+}

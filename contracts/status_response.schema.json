@@ -1,0 +1,123 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/harshjha15335/rain-basera-alert/contracts/status_response.schema.json",
+  "title": "StatusResponse",
+  "description": "Body of GET /api/status (StatusFn, read-only). Every object is closed (additionalProperties false), so task tokens, chat ids and transcripts can never leak to the public board.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["generated_at", "demo_mode", "kill_switch", "stale_after_hours", "weather", "zones", "incidents"],
+  "properties": {
+    "generated_at": {"$ref": "#/$defs/timestamp"},
+    "demo_mode": {"description": "Board shows the red DEMO MODE ribbon while true.", "type": "boolean"},
+    "kill_switch": {"description": "True when /rainbasera/kill_switch=on (Bedrock skipped).", "type": "boolean"},
+    "stale_after_hours": {"description": "A shelter report older than this is tagged STALE.", "const": 6},
+    "weather": {
+      "description": "Latest WeatherReadingsTable item, or null before the first ingest.",
+      "oneOf": [{"type": "null"}, {"$ref": "#/$defs/weather"}]
+    },
+    "zones": {"type": "array", "items": {"$ref": "#/$defs/zone"}},
+    "incidents": {
+      "description": "Tonight's incidents first, newest updated_at first.",
+      "type": "array",
+      "items": {"$ref": "#/$defs/incident"}
+    }
+  },
+  "$defs": {
+    "timestamp": {
+      "description": "ISO-8601 with an explicit offset, e.g. 2026-12-19T22:10:00+05:30.",
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$"
+    },
+    "nullable_timestamp": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/timestamp"}]},
+    "imd_level": {"enum": ["NORMAL", "COLD_WAVE", "SEVERE", "UNKNOWN"]},
+    "weather": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "station", "fetched_at", "model_time", "source",
+        "tmin_tonight_c", "tmin_label", "normal_c", "normal_label", "departure_c",
+        "imd_level", "stale", "disclaimer"
+      ],
+      "properties": {
+        "station": {"type": "string"},
+        "fetched_at": {"$ref": "#/$defs/timestamp"},
+        "model_time": {"type": ["string", "null"]},
+        "source": {"const": "open-meteo"},
+        "tmin_tonight_c": {"type": ["number", "null"]},
+        "tmin_label": {"const": "LIVE"},
+        "normal_c": {"type": ["number", "null"]},
+        "normal_label": {"const": "DERIVED"},
+        "departure_c": {"type": ["number", "null"]},
+        "imd_level": {"$ref": "#/$defs/imd_level"},
+        "stale": {
+          "description": "True when the reading is missing, its model time is over 12 h old, or imd_level is UNKNOWN. A stale reading never trips.",
+          "type": "boolean"
+        },
+        "disclaimer": {"type": "string", "minLength": 1}
+      }
+    },
+    "shelter": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["shelter_id", "name", "capacity", "free_beds", "reported_at", "report_source", "data_label", "stale"],
+      "properties": {
+        "shelter_id": {"type": "string", "pattern": "^SH#"},
+        "name": {"type": "string"},
+        "capacity": {"type": "integer", "minimum": 0},
+        "free_beds": {"type": ["integer", "null"], "minimum": 0},
+        "reported_at": {"$ref": "#/$defs/nullable_timestamp"},
+        "report_source": {"enum": ["VOICE", "BUTTON", "SEED"]},
+        "data_label": {"const": "SIMULATED"},
+        "stale": {"description": "No report, or reported_at more than stale_after_hours ago.", "type": "boolean"}
+      }
+    },
+    "zone": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["zone_id", "zone_name_hi", "total_capacity", "total_free_beds", "any_stale", "shelters"],
+      "properties": {
+        "zone_id": {"type": "string"},
+        "zone_name_hi": {"type": "string"},
+        "total_capacity": {"type": "integer", "minimum": 0},
+        "total_free_beds": {
+          "description": "Null when any shelter is stale: a stale report is never counted as full.",
+          "type": ["integer", "null"],
+          "minimum": 0
+        },
+        "any_stale": {"type": "boolean"},
+        "shelters": {"type": "array", "items": {"$ref": "#/$defs/shelter"}}
+      }
+    },
+    "incident": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "incident_id", "zone_id", "night_date", "status", "imd_level", "tmin_c",
+        "brief_source", "brief_text", "attempt", "acked_by", "acked_at", "delivered_at",
+        "demo_mode", "created_at", "updated_at"
+      ],
+      "properties": {
+        "incident_id": {"type": "string", "pattern": "^[A-Z0-9][A-Z0-9-]*#[0-9]{4}-[0-9]{2}-[0-9]{2}$"},
+        "zone_id": {"type": "string"},
+        "night_date": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"},
+        "status": {
+          "enum": [
+            "OPEN", "DISPATCHING", "AWAITING_ACK", "ACKED", "AWAITING_DELIVERY",
+            "DELIVERED", "DELIVERY_OVERDUE", "ESCALATED_UNCLAIMED"
+          ]
+        },
+        "imd_level": {"$ref": "#/$defs/imd_level"},
+        "tmin_c": {"type": "number"},
+        "brief_source": {"enum": ["BEDROCK", "TEMPLATE", "STATIC_SFN", null]},
+        "brief_text": {"type": ["string", "null"]},
+        "attempt": {"type": "integer", "minimum": 0},
+        "acked_by": {"description": "Volunteer id (e.g. V2), never a chat id.", "type": ["string", "null"]},
+        "acked_at": {"$ref": "#/$defs/nullable_timestamp"},
+        "delivered_at": {"$ref": "#/$defs/nullable_timestamp"},
+        "demo_mode": {"type": "boolean"},
+        "created_at": {"$ref": "#/$defs/timestamp"},
+        "updated_at": {"$ref": "#/$defs/timestamp"}
+      }
+    }
+  }
+}

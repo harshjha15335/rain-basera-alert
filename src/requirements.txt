@@ -1,0 +1,3 @@
+# Runtime dependencies for every Lambda function (CodeUri: src/).
+# Pure-Python only: sam build on Windows installs Windows wheels, which break on arm64 Lambda.
+aws-lambda-powertools[tracer]==3.42.1

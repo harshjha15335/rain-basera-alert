@@ -1,0 +1,7 @@
+# Local and CI tooling. Compiled packages are fine here; they never ship to Lambda.
+-r src/requirements.txt
+pytest>=8
+moto[all]>=5
+ruff>=0.8
+jsonschema>=4.23
+boto3>=1.35
