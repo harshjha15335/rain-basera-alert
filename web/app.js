@@ -215,7 +215,11 @@ function fillBar(pct, extraCls, label) {
 
 function renderKpiTemp(w) {
   const box = document.getElementById("kpi-temp");
-  box.classList.remove("is-calm");
+  // Surface tint follows the level: warm for a cold wave, sage when normal, amber when unknown or stale.
+  const noData = !w || w.stale || w.tmin_tonight_c === null || w.tmin_tonight_c === undefined || w.imd_level === "UNKNOWN";
+  box.classList.toggle("is-unknown", noData);
+  box.classList.toggle("is-cold", !noData && (w.imd_level === "COLD_WAVE" || w.imd_level === "SEVERE"));
+  box.classList.toggle("is-calm", !noData && w.imd_level === "NORMAL");
   if (!w) {
     put(box,
       el("p", { cls: "kpi-label", text: "Tonight's min" }),
@@ -224,7 +228,6 @@ function renderKpiTemp(w) {
     );
     return;
   }
-  if (w.imd_level === "NORMAL") box.classList.add("is-calm");
   const level = LEVEL_TEXT[w.imd_level] || { text: w.imd_level, tone: "quiet" };
 
   // A LIVE tag only next to an actual reading: a missing value is not live data.
@@ -320,7 +323,7 @@ function renderKpiDispatch(incidents) {
       ? el("p", { cls: "kpi-meta" }, [statusPill(top)])
       : null,
     incidents.length
-      ? button("Triage →", "link-btn", () => openIncident(top ? top.incident_id : null), "open-triage")
+      ? button("Triage →", "pill-btn", () => openIncident(top ? top.incident_id : null), "open-triage")
       : null,
   );
 }
@@ -366,9 +369,10 @@ function renderOverviewZones(zones, now, hours) {
           ]),
           el("span", { cls: "mini-count" }, [
             si.stale ? tag("STALE", "amber") : null,
-            si.stale ? " " : null,
-            si.known ? String(s.free_beds) : "–",
-            el("span", { cls: "of", text: "/" + s.capacity }),
+            el("span", { cls: "bed-pill" }, [
+              si.known ? String(s.free_beds) : "–",
+              el("span", { cls: "of", text: "/" + s.capacity }),
+            ]),
           ]),
         ]);
       })),
@@ -484,7 +488,7 @@ function renderSpotlight(incidents, zoneNames, weather) {
   put(box,
     ...incidentBody(top, zoneNames, false),
     el("p", { cls: "spot-actions" }, [
-      button("All incidents (" + incidents.length + ") →", "btn", () => openIncident(top.incident_id), "view-all"),
+      button("All incidents (" + incidents.length + ") →", "btn btn-primary", () => openIncident(top.incident_id), "view-all"),
     ]),
   );
 }
@@ -678,6 +682,7 @@ function showUnreachable() {
   const msg = () => el("p", { cls: "empty" }, [
     el("strong", { text: "Status API not answering" }),
   ]);
+  document.getElementById("kpi-temp").classList.add("is-unknown");
   put(document.getElementById("kpi-temp"),
     el("p", { cls: "kpi-label", text: "Tonight's min" }),
     el("p", { cls: "temp-big no-reading", text: "no reading" }),
