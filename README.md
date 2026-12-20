@@ -223,6 +223,6 @@ submission/          writeup and video script
 | pytest, moto, ruff, cfn-lint, jsonschema, PyYAML | development and CI only | MIT / Apache-2.0 / MIT-0 |
 | Logo | generated with Google Gemini; `web/favicon.svg` redrawn from it | project's own |
 | Demo video poster photos | generated with Google Gemini | project's own |
-| Demo video voiceover | Piper TTS, voice `en_US-joe-medium` | Piper 1.9 (piper1-gpl): GPL-3.0, used as a tool only; voice: CC0 |
+| Demo video voiceover | Piper TTS, voice `en_US-ljspeech-high` | Piper 1.9 (piper1-gpl): GPL-3.0, used as a tool only; voice: public domain (LJ Speech) |
 
 Project code: MIT, see [LICENSE](LICENSE).
