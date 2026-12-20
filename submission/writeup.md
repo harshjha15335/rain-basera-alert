@@ -20,6 +20,18 @@ Code decides, AI words: only `imd_rule.py` and `tripwire.py` decide whether to a
 wording, and a fixed Hindi template replaces it whenever Bedrock fails. Stale bed reports (older than
 6 hours) count as unknown, never as full, so a zone with a stale report cannot trip.
 
+## Live test on AWS (20 Dec, ap-south-1)
+
+- **Worked end to end:** a forced SEVERE night in demo mode tripped one zone; Step Functions sent V1 the
+  Hindi brief with buttons, V1's 15 s timeout passed and V1's late tap was refused; V2 claimed and confirmed
+  delivery; the incident closed. A zone with a stale report did not trip, and the kill-switch run used the
+  fixed Hindi template.
+- **Integrated but blocked by new-account verification:** Amazon Bedrock (Nova Lite) returned
+  `ValidationException: Operation not allowed`, so every brief used the Hindi template fallback, which is
+  the designed path. Amazon Transcribe returned `SubscriptionRequiredException`, so staff voice notes could
+  not be transcribed; staff can still report beds with buttons. Both are covered by unit tests with stubbed
+  AWS clients.
+
 ## Where AWS fits
 
 | Service | Role |

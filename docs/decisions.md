@@ -94,9 +94,13 @@
 
 The first deploy also needed `WebHosting=api` (P4). Deployed: 49 resources in ap-south-1. Verified
 there: board and `/api/status` 200, webhook without the secret 401, every function warm, a LIVE reading
-(10.7°C, normal 9.0°C, NORMAL). Not yet verified on the live stack: a real Telegram tap and a full
-dispatch, Bedrock Nova Lite access (the account reported `NOT_AUTHORIZED`, so briefs fall back to the
-template until it is enabled), and the Kajal voice.
+(10.7°C, normal 9.0°C, NORMAL).
+
+Dry run the same evening, after P7: a forced SEVERE dispatch ran end to end (V1 timed out, V1's late tap
+was refused, V2 claimed and delivered); a stale zone did not trip; the kill-switch run used the template.
+Blocked by new-account verification: Bedrock (`ValidationException: Operation not allowed`, so briefs used
+the template fallback) and Transcribe (`SubscriptionRequiredException`, so voice notes were not
+transcribed). Not tested live: V2's double tap and a typed staff report.
 
 ## Still to do in later phases
 

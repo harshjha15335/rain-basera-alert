@@ -189,6 +189,9 @@ logged in [`docs/decisions.md`](docs/decisions.md).
   declaration. IMD also applies spatial and duration conditions.
 - The normal is derived from ERA5 reanalysis on a 0.25° grid, not from IMD station normals.
 - Shelters, bed counts and volunteers are simulated. There is no DUSIB integration.
+- On the deployed account, Bedrock and Transcribe were still blocked by new-account verification on
+  20 Dec: briefs used the Hindi template fallback and staff voice notes were not transcribed (buttons
+  still work). The dispatch, escalation and delivery loop ran live end to end.
 - The Hindi bed-count parser handles common phrasings only; anything else falls back to buttons.
 - One weather point for all of Delhi; zones differ only in shelters.
 - Lambda code uses only pure-Python dependencies (Powertools and the standard library), so it builds
