@@ -34,7 +34,14 @@ FUNCTIONS = {k: v for k, v in RES.items() if v["Type"] == "AWS::Serverless::Func
 SM_NAME_SUFFIX = ":stateMachine:${AWS::StackName}-dispatch"
 
 # The only actions allowed on Resource "*", each because the service has no narrower ARN.
-STAR_OK = {"transcribe:StartTranscriptionJob", "polly:SynthesizeSpeech"}
+# SendTask* list no resource type in the Service Authorization Reference: scoped to the state
+# machine ARN they are denied, and every button tap fails.
+STAR_OK = {
+    "transcribe:StartTranscriptionJob",
+    "polly:SynthesizeSpeech",
+    "states:SendTaskSuccess",
+    "states:SendTaskFailure",
+}
 
 
 def _statements(fn):
@@ -113,14 +120,21 @@ def test_state_machine_arn_is_built_not_referenced():
     """Functions must not !Ref the state machine (dependency cycle); they !Sub its fixed name."""
     sm = RES["DispatchStateMachine"]["Properties"]
     assert sm["Name"] == {"Sub": "${AWS::StackName}-dispatch"} and sm["Type"] == "STANDARD"
-    for name in ("IngestWeatherFn", "TelegramWebhookFn", "NotifyVolunteerFn"):
-        states = [
-            s for s in _statements(FUNCTIONS[name]) if str(s["Action"]).startswith(("states:", "['states:"))
-        ]
-        assert states, name
-        for st in states:
-            assert st["Resource"]["Sub"].endswith(SM_NAME_SUFFIX), name
+    starts = [s for s in _statements(FUNCTIONS["IngestWeatherFn"]) if s["Action"] == "states:StartExecution"]
+    assert [st["Resource"]["Sub"] for st in starts] == [
+        "arn:${AWS::Partition}:states:${AWS::Region}:${AWS::AccountId}" + SM_NAME_SUFFIX
+    ]
     assert "DispatchStateMachine" not in str(FUNCTIONS)
+
+
+def test_task_token_calls_are_not_scoped_to_an_arn():
+    """SendTask* have no resource type; a stateMachine ARN never matches, so taps would be denied."""
+    for name, wanted in (
+        ("TelegramWebhookFn", {"states:SendTaskSuccess", "states:SendTaskFailure"}),
+        ("NotifyVolunteerFn", {"states:SendTaskFailure"}),
+    ):
+        (st,) = [s for s in _statements(FUNCTIONS[name]) if str(s["Action"]).count("states:SendTask")]
+        assert set(_as_list(st["Action"])) == wanted and st["Resource"] == "*", name
 
 
 def test_state_machine_logging_hides_execution_data():

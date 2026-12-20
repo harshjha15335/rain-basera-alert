@@ -142,7 +142,8 @@ Each line is checked by a unit test that runs in CI.
 - **Idempotency:** Powertools idempotency on `update_id`; claims are conditional DynamoDB writes; task
   tokens live in `IncidentsTable`, never in button data.
 - **IAM:** one role per function, no `Action: "*"`. `Resource: "*"` only where AWS offers no narrower ARN:
-  starting a Transcribe job, Polly synthesis, and the state machine's log-delivery calls. Bedrock is
+  starting a Transcribe job, Polly synthesis, `SendTaskSuccess`/`SendTaskFailure` (they take no resource
+  type; a call needs a one-time task token from this account) and the state machine's log-delivery calls. Bedrock is
   limited to the Nova Lite profile and model.
   In S3 the webhook can touch only `voice/` and `transcripts/`. Checked by `test_template.py`.
 - **Secrets:** bot token and webhook secret are SSM SecureString, created by `bootstrap_secrets.py`,

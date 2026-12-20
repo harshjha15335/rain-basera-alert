@@ -407,10 +407,10 @@ Resources:
               Effect: Allow
               Action: [dynamodb:PutItem, dynamodb:GetItem, dynamodb:UpdateItem, dynamodb:DeleteItem]
               Resource: !GetAtt IdempotencyTable.Arn
-            - Sid: CompleteTasks
-              Effect: Allow
+            - Sid: CompleteTasks # SendTask* take no resource type (Service Authorization Reference): "*" or denied.
+              Effect: Allow #     A call needs a one-time task token issued in this account, so "*" grants nothing more.
               Action: [states:SendTaskSuccess, states:SendTaskFailure]
-              Resource: !Sub "arn:${AWS::Partition}:states:${AWS::Region}:${AWS::AccountId}:stateMachine:${AWS::StackName}-dispatch"
+              Resource: "*"
 
   TranscribeDoneFn:
     Type: AWS::Serverless::Function
@@ -515,7 +515,7 @@ Resources:
             - Sid: FailUndeliverable # Telegram 403 -> send_task_failure(error="Undeliverable")
               Effect: Allow
               Action: states:SendTaskFailure
-              Resource: !Sub "arn:${AWS::Partition}:states:${AWS::Region}:${AWS::AccountId}:stateMachine:${AWS::StackName}-dispatch"
+              Resource: "*" # no resource type for SendTask*: see CompleteTasks on TelegramWebhookFn
 
   StatusFn:
     Type: AWS::Serverless::Function
