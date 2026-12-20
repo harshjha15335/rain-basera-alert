@@ -84,6 +84,19 @@
 | P3 | `make demo-off`, deploy steps in README | `docs/DEPLOY.md`: PowerShell 5.1 runbook, one command per line, plus the manual console checks | No Makefile or shell scripts on Windows |
 | P4 | Board on CloudFront + private S3 (OAC) | Parameter `WebHosting`: `cloudfront` (default, unchanged) or `api`, where `BoardFn` (stdlib, `web/board.py`) serves exactly `index.html`, `app.js` and `styles.css` from the HTTP API, same origin as `/api/status`, with the security headers of CloudFront's managed policy plus a CSP | The first deploy failed: AWS refuses new CloudFront resources until it verifies the account ("Your account must be verified before you can add new CloudFront resources"). Verification goes through AWS Support and can outlast the deadline. No public S3 bucket is needed; switching back is a normal stack update |
 
+## First deploy (20 Dec)
+
+| # | Blueprint said | Built instead | Why |
+| --- | --- | --- | --- |
+| P5 | `TelegramWebhookFn` with `ReservedConcurrentExecutions: 5` as the cost cap | No reserved concurrency. Cost stays capped by the HTTP API throttle (10 requests/s, burst 20), the kill switch, the USD 10 budget, the 7-day `voice/` expiry and the 15 s clip cap | A new account has an account-wide Lambda concurrency limit of 10, and AWS requires at least 10 to stay unreserved, so any reservation fails the deploy. Can return once AWS raises the account limit |
+| P6 | State machine logging to `/aws/vendedlogs/states/...` | The state machine role also gets the CloudWatch Logs delivery actions (`logs:CreateLogDelivery`, `GetLogDelivery`, `UpdateLogDelivery`, `DeleteLogDelivery`, `ListLogDeliveries`, `PutResourcePolicy`, `DescribeResourcePolicies`, `DescribeLogGroups`) on `Resource: "*"` | SAM does not add them, and `CreateStateMachine` failed with "The state machine IAM Role is not authorized to access the Log Destination". These actions take no narrower resource |
+
+The first deploy also needed `WebHosting=api` (P4). Deployed: 49 resources in ap-south-1. Verified
+there: board and `/api/status` 200, webhook without the secret 401, every function warm, a LIVE reading
+(10.7°C, normal 9.0°C, NORMAL). Not yet verified on the live stack: a real Telegram tap and a full
+dispatch, Bedrock Nova Lite access (the account reported `NOT_AUTHORIZED`, so briefs fall back to the
+template until it is enabled), and the Kajal voice.
+
 ## Still to do in later phases
 
 - First deploy: confirm Bedrock model access for Nova Lite in ap-south-1, and whether Kajal (neural) works there. If not, the logs show `polly_voice_failed` and Aditi is used.

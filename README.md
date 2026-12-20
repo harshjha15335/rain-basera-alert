@@ -139,12 +139,15 @@ Each line is checked by a unit test that runs in CI.
   closed (503). Every authenticated request gets 200 so Telegram does not start a retry storm.
 - **Idempotency:** Powertools idempotency on `update_id`; claims are conditional DynamoDB writes; task
   tokens live in `IncidentsTable`, never in button data.
-- **IAM:** one role per function, no `Action: "*"`. Bedrock is limited to the Nova Lite profile and model.
+- **IAM:** one role per function, no `Action: "*"`. `Resource: "*"` only where AWS offers no narrower ARN:
+  starting a Transcribe job, Polly synthesis, and the state machine's log-delivery calls. Bedrock is
+  limited to the Nova Lite profile and model.
   In S3 the webhook can touch only `voice/` and `transcripts/`. Checked by `test_template.py`.
 - **Secrets:** bot token and webhook secret are SSM SecureString, created by `bootstrap_secrets.py`,
   never in git or in the template. The status API schema blocks chat IDs and transcripts.
-- **Cost:** USD 10/month AWS Budget (alert at 80%), webhook reserved concurrency 5, voice notes expire
-  after 7 days, 15 s voice cap, kill switch (`python scripts/kill_switch.py on`).
+- **Cost:** USD 10/month AWS Budget (alert at 80%), API throttle of 10 requests/s (burst 20), voice notes
+  expire after 7 days, 15 s voice cap, kill switch (`python scripts/kill_switch.py on`). The webhook has
+  no reserved concurrency: a new account's limit of 10 must stay unreserved ([decision P5](docs/decisions.md)).
 - **Alarms:** Step Functions `ExecutionsFailed` > 0 and Lambda `Errors` > 3 email the budget address.
 - **Observability:** Powertools Logger, Tracer (X-Ray) and Metrics in namespace `RainBasera`:
   `TripwireFired`, `VolunteerEscalated`, `BriefFallbackUsed`, `TranscriptionFailed`.
