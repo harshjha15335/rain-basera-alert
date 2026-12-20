@@ -14,6 +14,17 @@ Parameters:
     Type: String
     Description: JSON list of zones (zone_id, name_hi, name_en). Stored in /rainbasera/zones.
     Default: '[{"zone_id":"DL-CENTRAL","name_hi":"मध्य दिल्ली","name_en":"Central Delhi"},{"zone_id":"DL-SOUTH","name_hi":"दक्षिण दिल्ली","name_en":"South Delhi"}]'
+  WebHosting:
+    Type: String
+    Description: >-
+      Where the status board is served. cloudfront = private S3 bucket behind CloudFront (needs an account
+      AWS has verified for CloudFront). api = BoardFn serves it from the HTTP API, same origin as /api/status.
+    AllowedValues: [cloudfront, api]
+    Default: cloudfront
+
+Conditions:
+  UseCloudFront: !Equals [!Ref WebHosting, cloudfront]
+  UseApiHosting: !Equals [!Ref WebHosting, api]
 
 Globals:
   Function:
@@ -139,6 +150,7 @@ Resources:
 
   WebBucket:
     Type: AWS::S3::Bucket
+    Condition: UseCloudFront
     Properties:
       PublicAccessBlockConfiguration:
         BlockPublicAcls: true
@@ -153,6 +165,7 @@ Resources:
 
   WebBucketPolicy:
     Type: AWS::S3::BucketPolicy
+    Condition: UseCloudFront
     Properties:
       Bucket: !Ref WebBucket
       PolicyDocument:
@@ -178,6 +191,7 @@ Resources:
   # ------------------------------------------------------------------ CloudFront
   WebOAC:
     Type: AWS::CloudFront::OriginAccessControl
+    Condition: UseCloudFront
     Properties:
       OriginAccessControlConfig:
         Name: !Sub "${AWS::StackName}-web-oac"
@@ -187,6 +201,7 @@ Resources:
 
   WebDistribution:
     Type: AWS::CloudFront::Distribution
+    Condition: UseCloudFront
     Properties:
       DistributionConfig:
         Comment: !Sub "${AWS::StackName} status board"
@@ -226,7 +241,7 @@ Resources:
   Api:
     Type: AWS::Serverless::HttpApi
     Properties:
-      # CORS stays off: the board calls /api/* on its own CloudFront origin.
+      # CORS stays off: the board calls /api/* on its own origin (CloudFront, or this API with WebHosting=api).
       DefaultRouteSettings:
         ThrottlingBurstLimit: 20
         ThrottlingRateLimit: 10
@@ -287,6 +302,12 @@ Resources:
     DeletionPolicy: Delete # demo data only; sam delete leaves nothing behind
     UpdateReplacePolicy: Delete
     Properties: {LogGroupName: !Sub "/aws/lambda/${AWS::StackName}-StatusFn", RetentionInDays: 7}
+  BoardLogs:
+    Type: AWS::Logs::LogGroup
+    Condition: UseApiHosting
+    DeletionPolicy: Delete # demo data only; sam delete leaves nothing behind
+    UpdateReplacePolicy: Delete
+    Properties: {LogGroupName: !Sub "/aws/lambda/${AWS::StackName}-BoardFn", RetentionInDays: 7}
   DispatchStateMachineLogs:
     Type: AWS::Logs::LogGroup
     DeletionPolicy: Delete # demo data only; sam delete leaves nothing behind
@@ -532,6 +553,23 @@ Resources:
                 - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/rainbasera/kill_switch"
                 - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/rainbasera/zones"
 
+  BoardFn:
+    Type: AWS::Serverless::Function
+    Condition: UseApiHosting
+    Properties:
+      CodeUri: web/
+      Handler: board.handler
+      Description: GET / - serves the status board when CloudFront is off (WebHosting=api)
+      MemorySize: 128
+      Timeout: 5
+      LoggingConfig: {LogGroup: !Ref BoardLogs}
+      Events:
+        Root: {Type: HttpApi, Properties: {ApiId: !Ref Api, Path: /, Method: GET}}
+        Index: {Type: HttpApi, Properties: {ApiId: !Ref Api, Path: /index.html, Method: GET}}
+        Script: {Type: HttpApi, Properties: {ApiId: !Ref Api, Path: /app.js, Method: GET}}
+        Styles: {Type: HttpApi, Properties: {ApiId: !Ref Api, Path: /styles.css, Method: GET}}
+      # No Policies: it reads only its own files. SAM adds the log and X-Ray write permissions.
+
   # ------------------------------------------------------------------ Step Functions
   DispatchStateMachine:
     Type: AWS::Serverless::StateMachine
@@ -621,11 +659,16 @@ Outputs:
     Description: HTTP API base URL (Telegram webhook is ApiUrl/tg/webhook)
     Value: !Sub "https://${Api}.execute-api.${AWS::Region}.amazonaws.com"
   WebUrl:
-    Description: Status board (CloudFront)
-    Value: !Sub "https://${WebDistribution.DomainName}"
+    Description: Status board (CloudFront, or the HTTP API with WebHosting=api)
+    Value: !If
+      - UseCloudFront
+      - !Sub "https://${WebDistribution.DomainName}"
+      - !Sub "https://${Api}.execute-api.${AWS::Region}.amazonaws.com/"
   DistributionId:
+    Condition: UseCloudFront
     Value: !Ref WebDistribution
   WebBucketName:
+    Condition: UseCloudFront
     Value: !Ref WebBucket
   MediaBucketName:
     Value: !Ref MediaBucket

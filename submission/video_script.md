@@ -19,7 +19,7 @@ Three rules for every beat:
 | 1:30–1:50 | V2 taps "🚶 On my way" **twice**. Then "📦 Delivered"; graph reaches `MarkDelivered`. Incidents view: timeline Tripped → Volunteer 1 · no claim → Claimed by V2 → Delivered | "V2 claims it. The second tap is ignored: a conditional DynamoDB write means only one volunteer can win. It closes only when delivery is confirmed." |
 | 1:50–2:02 | Shelters view, "Stale only" filter: one card with STALE > 6 h. Overview: South shows "Beds unknown", no incident | "A report older than six hours counts as unknown, never as full. A stale zone cannot trip; it would send blankets to beds that may be free." |
 | 2:02–2:15 | Incidents view: second incident with "Template fallback". CloudWatch: `BriefFallbackUsed` = 1 | "If Bedrock is slow, wrong or switched off, a fixed Hindi template goes out instead, and a metric counts it. The alert never waits on AI." |
-| 2:15–2:50 | Console proof, quick cuts (list below) | "All of it runs serverless in Mumbai, deployed from one SAM template: EventBridge Scheduler, Lambda, DynamoDB, Transcribe, Bedrock, Polly, Step Functions, API Gateway and CloudFront, traced with Powertools and X-Ray, tested in CI on every push." |
+| 2:15–2:50 | Console proof, quick cuts (list below) | "All of it runs serverless in Mumbai, deployed from one SAM template: EventBridge Scheduler, Lambda, DynamoDB, Transcribe, Bedrock, Polly, Step Functions and API Gateway, traced with Powertools and X-Ray, tested in CI on every push." |
 | 2:50–2:55 | End card: GitHub URL, live link, "Temperature LIVE · normal DERIVED · shelters SIMULATED" | "Real weather, simulated shelters. Code on GitHub." |
 
 ## Console proof shots (2:15–2:50, about 4 s each)

@@ -47,7 +47,11 @@ def _as_list(x):
     return x if isinstance(x, list) else [x]
 
 
-def test_six_functions_with_handlers_in_src():
+def test_six_functions_with_handlers_in_src_plus_the_optional_board():
+    board = FUNCTIONS["BoardFn"]
+    assert board["Condition"] == "UseApiHosting"
+    assert board["Properties"]["CodeUri"] == "web/" and board["Properties"]["Handler"] == "board.handler"
+    assert (ROOT / "web" / "board.py").is_file()
     expected = {
         "IngestWeatherFn": "ingest_weather.app.handler",
         "TelegramWebhookFn": "telegram_webhook.app.handler",
@@ -56,7 +60,7 @@ def test_six_functions_with_handlers_in_src():
         "NotifyVolunteerFn": "notify_volunteer.app.handler",
         "StatusFn": "status_api.app.handler",
     }
-    assert {k: v["Properties"]["Handler"] for k, v in FUNCTIONS.items()} == expected
+    assert {k: v["Properties"]["Handler"] for k, v in FUNCTIONS.items() if k != "BoardFn"} == expected
     for handler in expected.values():
         assert (ROOT / "src" / handler.split(".")[0]).is_dir(), handler
 
@@ -188,6 +192,21 @@ def test_cloudfront_never_caches_the_api():
     assert cfg["DefaultCacheBehavior"]["CachePolicyId"] == "658327ea-f89d-4fab-a63d-7e88639e58f6"
     (web,) = [o for o in cfg["Origins"] if o["Id"] == "web"]
     assert "OriginAccessControlId" in web
+
+
+def test_web_hosting_switch_is_all_or_nothing():
+    """WebHosting=cloudfront builds the bucket + CloudFront path; api builds only BoardFn. Never both."""
+    param = TEMPLATE["Parameters"]["WebHosting"]
+    assert param["AllowedValues"] == ["cloudfront", "api"] and param["Default"] == "cloudfront"
+    cf_only = {"WebBucket", "WebBucketPolicy", "WebOAC", "WebDistribution"}
+    assert {k for k, v in RES.items() if v.get("Condition") == "UseCloudFront"} == cf_only
+    assert {k for k, v in RES.items() if v.get("Condition") == "UseApiHosting"} == {"BoardFn", "BoardLogs"}
+    outputs = TEMPLATE["Outputs"]
+    assert outputs["DistributionId"]["Condition"] == outputs["WebBucketName"]["Condition"] == "UseCloudFront"
+    assert "If" in outputs["WebUrl"]["Value"]
+    events = FUNCTIONS["BoardFn"]["Properties"]["Events"].values()
+    assert sorted(e["Properties"]["Path"] for e in events) == ["/", "/app.js", "/index.html", "/styles.css"]
+    assert "Policies" not in FUNCTIONS["BoardFn"]["Properties"]
 
 
 def test_ssm_params_budget_and_alarms():

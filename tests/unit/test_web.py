@@ -115,3 +115,45 @@ def test_board_respects_reduced_motion_and_uses_accessible_inks():
     """The pulsing dot stops for reduced motion; small accent text uses the darker AA inks."""
     assert "prefers-reduced-motion: reduce" in CSS
     assert "--ink-warm" in CSS and "--ink-amber" in CSS
+
+
+def _board():
+    sys.path.insert(0, str(WEB))
+    try:
+        return importlib.import_module("board")
+    finally:
+        sys.path.remove(str(WEB))
+
+
+def test_board_fn_serves_exactly_the_three_files_with_security_headers():
+    board = _board()
+    for path, name, ctype in (
+        ("/", "index.html", "text/html"),
+        ("/index.html", "index.html", "text/html"),
+        ("/app.js", "app.js", "text/javascript"),
+        ("/styles.css", "styles.css", "text/css"),
+    ):
+        resp = board.handler({"rawPath": path}, None)
+        assert resp["statusCode"] == 200, path
+        assert resp["body"] == (WEB / name).read_text(encoding="utf-8")
+        assert resp["headers"]["content-type"].startswith(ctype)
+        assert resp["headers"]["cache-control"] == "no-cache"
+        assert "default-src 'self'" in resp["headers"]["content-security-policy"]
+        assert resp["headers"]["x-content-type-options"] == "nosniff"
+    for path in ("/board.py", "/../template.yaml", "/api/other", "/.git/config"):
+        resp = board.handler({"rawPath": path}, None)
+        assert resp["statusCode"] == 404 and resp["body"] == "not found", path
+
+
+def test_deploy_web_never_uploads_board_code():
+    names = {p.name for p in deploy_web.files(WEB)}
+    assert {"index.html", "app.js", "styles.css"} <= names and "board.py" not in names
+
+
+def test_deploy_web_in_api_mode_only_prints_the_url(monkeypatch, capsys):
+    outputs = {"ApiUrl": "https://abc.execute-api.ap-south-1.amazonaws.com", "WebUrl": "https://abc.example/"}
+    monkeypatch.setattr(_common, "stack_outputs", lambda sess, name: outputs)
+    monkeypatch.setattr(_common, "session", lambda args: None)  # any AWS call would fail
+    assert deploy_web.main(["--region", "ap-south-1"]) == 0
+    out = capsys.readouterr().out
+    assert "WebHosting=api" in out and "https://abc.example/" in out

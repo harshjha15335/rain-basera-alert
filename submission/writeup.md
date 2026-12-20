@@ -32,7 +32,7 @@ wording, and a fixed Hindi template replaces it whenever Bedrock fails. Stale be
 | Amazon Bedrock (Nova Lite) | wording of the Hindi brief only, validated before use |
 | Amazon Polly | Hindi audio of the brief |
 | Amazon Transcribe | Hindi voice notes from shelter staff (batch, result via EventBridge, no polling) |
-| Amazon S3 + CloudFront | voice and audio media; the status board behind Origin Access Control |
+| Amazon S3 + CloudFront | voice and audio media; the status board behind Origin Access Control (or served by a small Lambda on the HTTP API while CloudFront awaits account verification) |
 | Amazon API Gateway (HTTP API) | Telegram webhook and `GET /api/status` |
 | SSM Parameter Store | bot token and webhook secret (SecureString), kill switch, demo mode |
 | CloudWatch, X-Ray, AWS Budgets | Powertools logs, traces and metrics; two alarms; a USD 10/month budget |

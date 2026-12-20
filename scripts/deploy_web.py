@@ -2,7 +2,9 @@
 
 index.html, app.js and styles.css go up with Cache-Control: no-cache, so a redeploy shows on the
 next poll; then a CloudFront invalidation of /* clears anything already cached at the edge.
-Bucket and distribution come from the stack outputs (WebBucketName, DistributionId).
+Bucket and distribution come from the stack outputs (WebBucketName, DistributionId). With
+WebHosting=api there is neither: BoardFn serves the board from the HTTP API, and `sam deploy` already
+shipped it, so this script only prints the URL.
 """
 
 from __future__ import annotations
@@ -28,7 +30,11 @@ CONTENT_TYPES = {
 
 
 def files(web_dir: Path) -> list[Path]:
-    found = sorted(p for p in web_dir.rglob("*") if p.is_file() and not p.name.startswith("."))
+    found = sorted(
+        p
+        for p in web_dir.rglob("*")
+        if p.is_file() and not p.name.startswith(".") and p.suffix != ".py" and "__pycache__" not in p.parts
+    )  # board.py is BoardFn's code, not a page
     if not any(p.name == "index.html" for p in found):
         raise SystemExit(f"{web_dir} has no index.html")
     return found
@@ -66,6 +72,10 @@ def main(argv: list[str] | None = None) -> int:
 
     sess = _common.session(args)
     out = _common.stack_outputs(sess, args.stack)
+    if "WebBucketName" not in out:
+        print("WebHosting=api: BoardFn serves the board from the HTTP API; sam deploy already shipped it.")
+        print(f"board: {out.get('WebUrl', '(see WebUrl output)')}")
+        return 0
     bucket, distribution = out["WebBucketName"], out["DistributionId"]
     print(f"uploading {WEB_DIR} to s3://{bucket}/")
     upload(sess.client("s3"), bucket, WEB_DIR)

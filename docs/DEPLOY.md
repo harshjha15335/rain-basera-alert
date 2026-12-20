@@ -61,6 +61,19 @@ sam deploy --parameter-overrides "BudgetAlertEmail=you@example.com"
 Use your real address. Review the change set and answer `y`. The first deploy takes several minutes
 (CloudFront is the slow part).
 
+**If CloudFront is refused** (`Your account must be verified before you can add new CloudFront
+resources`): serve the board from the HTTP API instead. Remove the failed stack first (it holds nothing;
+the SSM secrets are not part of it):
+```powershell
+sam delete --stack-name rain-basera --region ap-south-1
+```
+```powershell
+sam deploy --parameter-overrides "BudgetAlertEmail=you@example.com" "WebHosting=api"
+```
+Then `WebUrl` is the API URL, `deploy_web.py` only prints it, and every later redeploy needs the same
+`WebHosting=api`. Once AWS Support verifies the account, deploy with `WebHosting=cloudfront` and run
+`deploy_web.py` again.
+
 About the Windows build: `src/requirements.txt` is pure Python except `wrapt` (pulled in by
 `aws-lambda-powertools[tracer]` via `aws-xray-sdk`). A Windows build bundles wrapt's
 `_wrappers.cp312-win_amd64.pyd`, which cannot load on arm64 Linux; wrapt catches that `ImportError`

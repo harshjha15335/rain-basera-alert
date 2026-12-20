@@ -83,7 +83,9 @@ flowchart LR
   TR -->|EventBridge state change| TD[TranscribeDoneFn] -->|confirm button| TG
 ```
 
-**The board.** CloudFront serves a static page from a private S3 bucket (OAC). It polls `GET /api/status`
+**The board.** CloudFront serves a static page from a private S3 bucket (OAC). On an AWS account that is
+not yet verified for CloudFront, deploy with `WebHosting=api` and `BoardFn` serves the same three files
+from the HTTP API instead ([decision P4](docs/decisions.md)). Either way it polls `GET /api/status`
 (`StatusFn`) every 10 seconds and has three views: Overview, Shelters and Incidents.
 
 ### The 9-step flow
@@ -194,7 +196,8 @@ src/<function>/      one folder per Lambda (6)
 statemachine/        dispatch.asl.json
 contracts/           JSON schemas and examples shared by code and tests
 scripts/             deploy, seed, demo and normals scripts (Python, no shell)
-web/                 status board (plain HTML, CSS, JS; no build step, no external requests)
+web/                 status board (plain HTML, CSS, JS; no build step, no external requests);
+                     board.py serves it from the API when WebHosting=api
 tests/unit/          pytest suite (moto, Stubber)
 docs/                blueprint, decisions log, deploy runbook
 submission/          writeup and video script
