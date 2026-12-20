@@ -47,7 +47,7 @@ def test_board_shows_every_data_label_and_the_demo_ribbon():
 
 def test_board_is_mobile_first_and_self_contained():
     assert 'name="viewport" content="width=device-width, initial-scale=1"' in HTML
-    assert "@media (min-width: 720px)" in CSS  # one column below that
+    assert "@media (min-width: 768px)" in CSS  # bottom nav and one column below that
     assert not re.search(r"https?://", HTML + CSS + JS)  # no CDN, fonts or trackers
 
 
