@@ -1,5 +1,7 @@
 # Rain Basera Alert: Cold-Night Shelter Tripwire
 
+<img src="docs/assets/logo.png" alt="Rain Basera Alert logo: a shelter roof over a flame" width="420">
+
 [![ci](https://github.com/harshjha15335/rain-basera-alert/actions/workflows/ci.yml/badge.svg)](https://github.com/harshjha15335/rain-basera-alert/actions/workflows/ci.yml)
 
 WeMakeDevs × AWS Winter Hacks. Serverless, AWS SAM, `ap-south-1` (Mumbai), Python 3.12 on arm64.
@@ -84,7 +86,7 @@ flowchart LR
 ```
 
 **The board.** CloudFront serves a static page from a private S3 bucket (OAC). On an AWS account that is
-not yet verified for CloudFront, deploy with `WebHosting=api` and `BoardFn` serves the same three files
+not yet verified for CloudFront, deploy with `WebHosting=api` and `BoardFn` serves the same four files (with the favicon)
 from the HTTP API instead ([decision P4](docs/decisions.md)). Either way it polls `GET /api/status`
 (`StatusFn`) every 10 seconds and has three views: Overview, Shelters and Incidents.
 

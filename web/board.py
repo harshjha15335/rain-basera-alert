@@ -1,8 +1,8 @@
 """Serve the status board from the HTTP API when CloudFront is off (template parameter WebHosting=api).
 
-AWS can refuse CloudFront on an unverified account. This handler serves exactly three files (index.html,
-app.js, styles.css) read once from its own folder, on the same origin as /api/status, so app.js needs no
-change. Anything else is a 404. Standard library only.
+AWS can refuse CloudFront on an unverified account. This handler serves exactly four files
+(index.html, app.js, styles.css, favicon.svg) read once from its own folder, on the same origin as
+/api/status, so app.js needs no change. Anything else is a 404. Standard library only.
 """
 
 from __future__ import annotations
@@ -16,6 +16,7 @@ FILES = {
     "/index.html": ("index.html", "text/html; charset=utf-8"),
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
     "/styles.css": ("styles.css", "text/css; charset=utf-8"),
+    "/favicon.svg": ("favicon.svg", "image/svg+xml"),
 }
 BODIES = {name: (HERE / name).read_text(encoding="utf-8") for name, _ in FILES.values()}
 

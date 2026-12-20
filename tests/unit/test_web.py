@@ -125,13 +125,14 @@ def _board():
         sys.path.remove(str(WEB))
 
 
-def test_board_fn_serves_exactly_the_three_files_with_security_headers():
+def test_board_fn_serves_exactly_the_four_files_with_security_headers():
     board = _board()
     for path, name, ctype in (
         ("/", "index.html", "text/html"),
         ("/index.html", "index.html", "text/html"),
         ("/app.js", "app.js", "text/javascript"),
         ("/styles.css", "styles.css", "text/css"),
+        ("/favicon.svg", "favicon.svg", "image/svg+xml"),
     ):
         resp = board.handler({"rawPath": path}, None)
         assert resp["statusCode"] == 200, path
@@ -147,7 +148,7 @@ def test_board_fn_serves_exactly_the_three_files_with_security_headers():
 
 def test_deploy_web_never_uploads_board_code():
     names = {p.name for p in deploy_web.files(WEB)}
-    assert {"index.html", "app.js", "styles.css"} <= names and "board.py" not in names
+    assert {"index.html", "app.js", "styles.css", "favicon.svg"} <= names and "board.py" not in names
 
 
 def test_deploy_web_in_api_mode_only_prints_the_url(monkeypatch, capsys):

@@ -224,7 +224,13 @@ def test_web_hosting_switch_is_all_or_nothing():
     assert outputs["DistributionId"]["Condition"] == outputs["WebBucketName"]["Condition"] == "UseCloudFront"
     assert "If" in outputs["WebUrl"]["Value"]
     events = FUNCTIONS["BoardFn"]["Properties"]["Events"].values()
-    assert sorted(e["Properties"]["Path"] for e in events) == ["/", "/app.js", "/index.html", "/styles.css"]
+    assert sorted(e["Properties"]["Path"] for e in events) == [
+        "/",
+        "/app.js",
+        "/favicon.svg",
+        "/index.html",
+        "/styles.css",
+    ]
     assert "Policies" not in FUNCTIONS["BoardFn"]["Properties"]
 
 

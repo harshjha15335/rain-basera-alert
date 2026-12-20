@@ -567,6 +567,7 @@ Resources:
         Index: {Type: HttpApi, Properties: {ApiId: !Ref Api, Path: /index.html, Method: GET}}
         Script: {Type: HttpApi, Properties: {ApiId: !Ref Api, Path: /app.js, Method: GET}}
         Styles: {Type: HttpApi, Properties: {ApiId: !Ref Api, Path: /styles.css, Method: GET}}
+        Icon: {Type: HttpApi, Properties: {ApiId: !Ref Api, Path: /favicon.svg, Method: GET}}
       # No Policies: it reads only its own files. SAM adds the log and X-Ray write permissions.
 
   # ------------------------------------------------------------------ Step Functions
