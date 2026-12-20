@@ -366,7 +366,6 @@ Resources:
       Handler: telegram_webhook.app.handler
       Description: Telegram webhook - voice note to S3 + Transcribe, buttons to SendTaskSuccess/Failure
       LoggingConfig: {LogGroup: !Ref TelegramWebhookLogs}
-      ReservedConcurrentExecutions: 5 # cost cap against retry storms
       Environment:
         Variables:
           POWERTOOLS_SERVICE_NAME: telegram_webhook
@@ -597,6 +596,18 @@ Resources:
               Effect: Allow
               Action: dynamodb:UpdateItem
               Resource: !GetAtt IncidentsTable.Arn
+            - Sid: DeliverLogs # SAM does not add these; CloudWatch Logs has no narrower ARN for them
+              Effect: Allow
+              Action:
+                - logs:CreateLogDelivery
+                - logs:GetLogDelivery
+                - logs:UpdateLogDelivery
+                - logs:DeleteLogDelivery
+                - logs:ListLogDeliveries
+                - logs:PutResourcePolicy
+                - logs:DescribeResourcePolicies
+                - logs:DescribeLogGroups
+              Resource: "*"
 
   # ------------------------------------------------------------------ Cost and health
   MonthlyBudget:

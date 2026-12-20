@@ -128,9 +128,28 @@ def test_state_machine_logging_hides_execution_data():
     assert logging["IncludeExecutionData"] is False  # task tokens and chat ids stay out of logs
 
 
+def test_state_machine_role_can_deliver_logs():
+    """Without these, CreateStateMachine fails: "not authorized to access the Log Destination"."""
+    statements = list(_statements(RES["DispatchStateMachine"]))
+    (st,) = [s for s in statements if "*" in _as_list(s["Resource"])]
+    assert set(st["Action"]) == {
+        "logs:CreateLogDelivery",
+        "logs:GetLogDelivery",
+        "logs:UpdateLogDelivery",
+        "logs:DeleteLogDelivery",
+        "logs:ListLogDeliveries",
+        "logs:PutResourcePolicy",
+        "logs:DescribeResourcePolicies",
+        "logs:DescribeLogGroups",
+    }
+
+
 def test_webhook_cost_cap_and_routes():
     hook = FUNCTIONS["TelegramWebhookFn"]["Properties"]
-    assert hook["ReservedConcurrentExecutions"] == 5
+    # No reservation: new accounts have a Lambda limit of 10, all of which must stay unreserved.
+    assert "ReservedConcurrentExecutions" not in hook
+    throttle = RES["Api"]["Properties"]["DefaultRouteSettings"]
+    assert (throttle["ThrottlingRateLimit"], throttle["ThrottlingBurstLimit"]) == (10, 20)
     assert hook["Events"]["Webhook"]["Properties"]["Path"] == "/tg/webhook"
     status = FUNCTIONS["StatusFn"]["Properties"]["Events"]["Status"]["Properties"]
     assert (status["Path"], status["Method"]) == ("/api/status", "GET")
