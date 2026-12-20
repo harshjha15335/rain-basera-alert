@@ -32,7 +32,15 @@ def test_board_never_renders_api_data_as_html():
 
 
 def test_board_shows_every_data_label_and_the_demo_ribbon():
-    for label in ("LIVE", "DERIVED", "SIMULATED", "STALE", "DEMO MODE", "TEMPLATE (fallback)"):
+    for label in (
+        "LIVE",
+        "DERIVED",
+        "SIMULATED",
+        "STALE",
+        "DEMO MODE",
+        "KILL SWITCH ON",
+        "Template fallback",
+    ):
         assert label in HTML + JS, label
     assert 'id="demo-ribbon"' in HTML and "data.demo_mode" in JS
 
@@ -101,3 +109,9 @@ def test_deploy_web_uploads_no_cache_and_invalidates(stack, monkeypatch, capsys)
 def test_live_badge_only_next_to_a_reading():
     """Seen in the local run: LIVE sat next to "—" when Open-Meteo returned nothing."""
     assert "w.tmin_tonight_c === null" in JS and '"no reading"' in JS
+
+
+def test_board_respects_reduced_motion_and_uses_accessible_inks():
+    """The pulsing dot stops for reduced motion; small accent text uses the darker AA inks."""
+    assert "prefers-reduced-motion: reduce" in CSS
+    assert "--ink-warm" in CSS and "--ink-amber" in CSS
