@@ -68,6 +68,31 @@ function el(tag, opts, children) {
   return node;
 }
 
+// Icons live as inline SVG in <template> tags in index.html; cloning them needs no markup strings.
+function icon(id, cls) {
+  const tpl = document.getElementById("ico-" + id);
+  const svg = tpl.content.firstElementChild.cloneNode(true);
+  svg.setAttribute("class", "ico" + (cls ? " " + cls : ""));
+  return svg;
+}
+
+// Empty state copy is built from the reading, so it never claims more than the data shows.
+function quietState(w) {
+  let sub;
+  if (!w || w.tmin_tonight_c === null || w.tmin_tonight_c === undefined) {
+    sub = "No temperature reading yet. Nothing trips without one.";
+  } else if (w.imd_level === "NORMAL") {
+    sub = "Tonight's minimum is " + fmtTemp(w.tmin_tonight_c) + ", not a cold-wave night. Checked every 30 min.";
+  } else {
+    sub = "Cold-wave night, but no zone is full. Checked every 30 min.";
+  }
+  return el("div", { cls: "quiet" }, [
+    icon("shield", "quiet-ico"),
+    el("strong", { text: "All quiet tonight" }),
+    el("span", { text: sub }),
+  ]);
+}
+
 // replaceChildren() would write null as the text "null"; skip empty slots instead.
 function put(node, ...kids) {
   node.replaceChildren(...kids.filter((k) => k !== null && k !== undefined && k !== false));
@@ -222,7 +247,8 @@ function renderKpiTemp(w) {
   );
 }
 
-function gauge(t) {
+function gauge(t, normal) {
+  const tipNormal = normal === null || normal === undefined ? "" : " · normal " + fmtTemp(normal);
   const pct = (v) => ((Math.max(0, Math.min(GAUGE_MAX_C, v)) / GAUGE_MAX_C) * 100).toFixed(1) + "%";
   const track = el("div", { cls: "gauge-track" });
   track.style.setProperty("--g-sev", pct(SEVERE_C));
@@ -233,7 +259,7 @@ function gauge(t) {
     tick.style.left = pct(v);
     return tick;
   });
-  const marker = el("span", { cls: "gauge-marker", title: "Tonight " + fmtTemp(t) });
+  const marker = el("span", { cls: "gauge-marker", title: "Tonight " + fmtTemp(t) + tipNormal });
   marker.style.left = pct(t);
   return el("div", {
     cls: "gauge",
@@ -253,7 +279,7 @@ function renderKpiDeparture(w) {
       fmtSigned(dep),
       el("small", { text: " normal " + fmtTemp(w ? w.normal_c : null) }),
     ]),
-    hasT ? gauge(w.tmin_tonight_c) : null,
+    hasT ? gauge(w.tmin_tonight_c, w.normal_c) : null,
   );
 }
 
@@ -270,7 +296,7 @@ function renderKpiBeds(zones, now, hours) {
   }
   put(box,
     el("p", { cls: "kpi-label" }, [el("span", { text: "Beds free" }), tag("SIMULATED", "quiet")]),
-    el("p", { cls: "kpi-value" + (unknown === 0 && free === 0 ? " warm" : "") }, [
+    el("p", { cls: "kpi-value inline" + (unknown === 0 && free === 0 ? " warm" : "") }, [
       String(free),
       el("small", { text: " / " + capacity }),
     ]),
@@ -431,7 +457,14 @@ function incidentBody(i, zoneNames, detailed) {
       ].map(([k, v]) => el("li", null, [el("span", { cls: "k", text: k }), el("span", { text: v })])))
       : null,
     ...timeline(i),
-    i.brief_text ? el("blockquote", { cls: "brief", text: i.brief_text, lang: "hi" }) : null,
+    i.brief_text
+      ? el("figure", { cls: "brief" }, [
+        el("figcaption", { cls: "brief-head", title: "Sent on Telegram; Polly voices it when audio succeeds" }, [
+          icon("speaker"), el("span", { text: "Telegram brief · Hindi" }),
+        ]),
+        el("blockquote", { text: i.brief_text, lang: "hi" }),
+      ])
+      : null,
     el("p", { cls: "attrib" }, [
       brief
         ? el("span", { cls: brief.fallback ? "fallback" : "", text: brief.text })
@@ -441,13 +474,11 @@ function incidentBody(i, zoneNames, detailed) {
   ];
 }
 
-function renderSpotlight(incidents, zoneNames) {
+function renderSpotlight(incidents, zoneNames, weather) {
   const box = document.getElementById("ov-spotlight");
   const top = spotlight(incidents);
   if (!top) {
-    put(box, el("p", { cls: "empty" }, [
-      el("strong", { text: "No incidents" }),
-    ]));
+    put(box, quietState(weather));
     return;
   }
   put(box,
@@ -524,13 +555,11 @@ function renderShelters(zones, now, hours) {
 
 // ---------- Incidents view (master-detail) ----------
 
-function renderIncidents(incidents, zoneNames) {
+function renderIncidents(incidents, zoneNames, weather) {
   const list = document.getElementById("inc-list");
   const detail = document.getElementById("inc-detail");
   if (!incidents.length) {
-    put(list, el("p", { cls: "empty" }, [
-      el("strong", { text: "No incidents" }),
-    ]));
+    put(list, quietState(weather));
     put(detail);
     return;
   }
@@ -554,6 +583,7 @@ function renderIncidents(incidents, zoneNames) {
     ]);
     item.addEventListener("click", () => {
       state.incident = i.incident_id;
+      state.drawDetail = true;
       renderAll();
       if (window.matchMedia("(max-width: 767px)").matches) detail.scrollIntoView({ block: "start" });
     });
@@ -561,7 +591,9 @@ function renderIncidents(incidents, zoneNames) {
   }));
 
   const sel = incidents.find((i) => i.incident_id === state.incident);
-  put(detail, el("article", { cls: "inc-detail-card" }, incidentBody(sel, zoneNames, true)));
+  const card = el("article", { cls: "inc-detail-card" + (state.drawDetail ? " draw" : "") }, incidentBody(sel, zoneNames, true));
+  state.drawDetail = false;
+  put(detail, card);
 }
 
 // ---------- Views and routing ----------
@@ -575,7 +607,15 @@ function route() {
   for (const link of document.querySelectorAll("[data-view]")) {
     if (link.dataset.view === state.view) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
-  }
+  }  moveIndicator();
+}
+
+function moveIndicator() {
+  const bar = document.querySelector(".tab-indicator");
+  const tab = document.querySelector('.tab[aria-current="page"]');
+  if (!bar || !tab || !tab.offsetWidth) return;
+  bar.style.width = tab.offsetWidth + "px";
+  bar.style.transform = "translateX(" + tab.offsetLeft + "px)";
 }
 
 function openIncident(id) {
@@ -611,9 +651,10 @@ function renderAll() {
   renderKpiBeds(zones, now, hours);
   renderKpiDispatch(incidents);
   renderOverviewZones(zones, now, hours);
-  renderSpotlight(incidents, zoneNames);
+  renderSpotlight(incidents, zoneNames, data.weather);
   renderShelters(zones, now, hours);
-  renderIncidents(incidents, zoneNames);
+  renderIncidents(incidents, zoneNames, data.weather);
+  moveIndicator();
 
   if (focusKey) {
     for (const node of document.querySelectorAll("[data-key]")) {
@@ -651,7 +692,13 @@ async function poll() {
     if (!resp.ok) throw new Error("HTTP " + resp.status);
     const data = await resp.json();
     state.data = data;
+    const first = !state.lastOk;
     state.lastOk = new Date();
+    // Load-in motion plays once: the 10 s refresh rebuilds nodes and must not replay it.
+    if (first) {
+      document.body.classList.add("intro");
+      setTimeout(() => document.body.classList.remove("intro"), 1600);
+    }
     renderAll();
     setConn(fmtClock(data.generated_at), "Updated " + fmtTime(data.generated_at) + " · refreshes every 10 s", false);
   } catch (err) {
@@ -681,8 +728,16 @@ function setupDrawer() {
 
 window.addEventListener("hashchange", () => {
   route();
+  const panel = document.querySelector("[data-view-panel]:not([hidden])");
+  if (panel) {
+    panel.classList.remove("enter");
+    void panel.offsetWidth;
+    panel.classList.add("enter");
+  }
   window.scrollTo(0, 0);
 });
+window.addEventListener("resize", moveIndicator);
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(moveIndicator);
 setupDrawer();
 route();
 poll();

@@ -30,7 +30,8 @@
 
   --radius: 14px;
   --radius-sm: 9px;
-  --shadow: 0 1px 2px rgba(31, 29, 26, 0.04);
+  --shadow: 0 1px 2px rgba(31, 29, 26, 0.04), 0 8px 24px rgba(31, 29, 26, 0.04);
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --appbar-h: 56px;
   --bottomnav-h: 64px;
 
@@ -122,8 +123,9 @@ a { color: inherit; }
   border-radius: 9px;
   background: var(--warm);
   color: #FFFFFF;
-  font: 600 18px/1 var(--hindi);
 }
+
+.brand-mark svg { display: block; }
 
 .brand-text { display: flex; flex-direction: column; min-width: 0; }
 
@@ -248,6 +250,29 @@ a { color: inherit; }
 
 .empty { margin: 0; color: var(--text-muted); font-size: 13.5px; }
 .empty strong { display: block; color: var(--text); font-weight: 600; }
+
+.kpi-value.inline { display: inline-flex; align-items: baseline; gap: 4px; white-space: nowrap; }
+
+.ico { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+
+/* Empty incidents: reassuring, and the copy comes from tonight's reading. */
+.quiet {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 18px 12px;
+  text-align: center;
+  color: var(--text-muted);
+  font-size: 13px;
+  line-height: 1.45;
+}
+.quiet strong { color: var(--text); font: 600 16px/1.3 var(--serif); }
+.quiet-ico { width: 36px; height: 36px; padding: 7px; border-radius: 50%; background: #EEF3F1; color: var(--sage); stroke-width: 2; }
+
+/* Hindi brief: a small header says it is the Telegram message. */
+.brief-head { display: flex; align-items: center; gap: 6px; margin: 0 0 6px; color: var(--ink-warm); font-size: 11.5px; font-weight: 600; letter-spacing: 0.02em; }
+.brief blockquote { margin: 0; }
 
 /* ---------- Shell and views ---------- */
 
@@ -632,7 +657,18 @@ a { color: inherit; }
 
 /* ---------- Shelters view ---------- */
 
-.filters { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+.filters {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 8px;
+  margin: 0 -16px 14px;
+  padding: 2px 16px;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+}
+.filters::-webkit-scrollbar { display: none; }
+.filter { flex: none; white-space: nowrap; }
 
 .filter {
   display: inline-flex;
@@ -836,7 +872,19 @@ a { color: inherit; }
   }
 
   .tab:hover { color: var(--text); }
-  .tab[aria-current="page"] { background: var(--bg-surface); color: var(--text); box-shadow: 0 1px 2px rgba(31, 29, 26, 0.08); }
+  .tabs { position: relative; }
+  .tab { position: relative; z-index: 1; transition: color 160ms ease; }
+  .tab[aria-current="page"] { color: var(--text); }
+  .tab-indicator {
+    position: absolute;
+    top: 3px;
+    bottom: 3px;
+    left: 0;
+    width: 0;
+    border-radius: 999px;
+    background: var(--bg-surface);
+    box-shadow: 0 1px 2px rgba(31, 29, 26, 0.08);
+  }
 
 
   .shell { padding: 20px 24px 8px; }
@@ -867,11 +915,67 @@ a { color: inherit; }
   .hide-sm { display: none; }
   .brand-name { font-size: 15px; }
   .temp-big { font-size: 42px; }
-  .kpi-value small { display: block; margin-top: 4px; }
+  .kpi-value:not(.inline) small { display: block; margin-top: 4px; }
   .kpi-label { justify-content: flex-start; }
 }
 
 @media (max-width: 420px) {
   .brand-hi { display: none; }
   .status-pill { padding: 4px 9px; }
+}
+
+/* ---------- Motion: only for people who have not asked for less ---------- */
+
+.link-btn, .btn, .filter, .inc-item, .tab { -webkit-tap-highlight-color: transparent; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .tab-indicator { transition: transform 240ms var(--ease-out), width 240ms var(--ease-out); }
+
+  .view.enter { animation: view-in 180ms var(--ease-out); }
+  @keyframes view-in { from { opacity: 0; transform: translateY(6px); } }
+
+  .dot-live { position: relative; animation: none; }
+  .dot-live::before, .dot-live::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    background: var(--sage);
+    animation: radar 2.4s ease-out infinite;
+  }
+  .dot-live::after { animation-delay: 1.2s; }
+  @keyframes radar { from { transform: scale(1); opacity: 0.5; } to { transform: scale(3); opacity: 0; } }
+
+  .inc-item { transition: transform 160ms var(--ease-out), box-shadow 160ms ease, border-color 160ms ease; }
+  .inc-item:hover { transform: translateY(-2px); border-color: #DDD6CB; box-shadow: 0 2px 4px rgba(31, 29, 26, 0.05), 0 12px 28px rgba(31, 29, 26, 0.07); }
+  .link-btn, .btn, .filter { transition: transform 120ms var(--ease-out); }
+  .link-btn:active, .btn:active, .filter:active, .inc-item:active { transform: scale(0.97); }
+
+  /* Full zones: a slow sheen so they read at a glance without flashing. */
+  .is-full .bar-fill {
+    background-image: linear-gradient(110deg, transparent 35%, rgba(255, 255, 255, 0.35) 50%, transparent 65%);
+    background-size: 250% 100%;
+    animation: sheen 3.2s ease-in-out infinite;
+  }
+  @keyframes sheen { from { background-position: 120% 0; } to { background-position: -120% 0; } }
+
+  /* First load only (body.intro is removed after 1.6 s, before the first refresh). */
+  .intro .bar-fill { transform-origin: left center; animation: grow 600ms ease-out both; }
+  .intro .is-full .bar-fill { animation: grow 600ms ease-out both, sheen 3.2s ease-in-out 600ms infinite; }
+  @keyframes grow { from { transform: scaleX(0); } }
+  .intro .gauge-marker { animation: slide-in 900ms var(--ease-out) both; }
+  @keyframes slide-in { from { left: 100%; } }
+
+  /* Timeline draws left to right on first load and when an incident is opened. */
+  .intro .step::before, .draw .step::before { transform-origin: left center; animation: grow 320ms ease-out both; }
+  .intro .step:nth-child(2)::before, .draw .step:nth-child(2)::before { animation-delay: 0ms; }
+  .intro .step:nth-child(3)::before, .draw .step:nth-child(3)::before { animation-delay: 240ms; }
+  .intro .step:nth-child(4)::before, .draw .step:nth-child(4)::before { animation-delay: 480ms; }
+  .intro .step:nth-child(5)::before, .draw .step:nth-child(5)::before { animation-delay: 720ms; }
+  .intro .step:nth-child(6)::before, .draw .step:nth-child(6)::before { animation-delay: 960ms; }
+  .step.current .step-dot { animation: breathe 2.4s ease-in-out infinite; }
+  @keyframes breathe {
+    0%, 100% { box-shadow: inset 0 0 0 3px var(--dusk), 0 0 0 0 rgba(62, 91, 118, 0.3); }
+    50% { box-shadow: inset 0 0 0 3px var(--dusk), 0 0 0 5px rgba(62, 91, 118, 0); }
+  }
 }
