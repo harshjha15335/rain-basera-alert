@@ -10,10 +10,10 @@
 </head>
 <body>
   <div id="demo-ribbon" class="ribbon" role="status" hidden>
-    <strong>DEMO MODE</strong><span>timeouts in seconds · cold level may be forced</span>
+    <strong>DEMO MODE</strong>
   </div>
   <div id="kill-ribbon" class="ribbon" role="status" hidden>
-    <strong>KILL SWITCH ON</strong><span>Bedrock skipped · fixed Hindi template in use</span>
+    <strong>KILL SWITCH ON</strong><span>template briefs</span>
   </div>
 
   <header class="appbar">
@@ -22,7 +22,7 @@
         <span class="brand-mark" aria-hidden="true">र</span>
         <span class="brand-text">
           <span class="brand-name">Rain Basera Alert <span class="brand-hi" lang="hi">रैन बसेरा</span></span>
-          <span class="brand-sub">Cold-night shelter tripwire · Delhi</span>
+          <span class="brand-sub">Delhi</span>
         </span>
       </a>
 
@@ -60,14 +60,14 @@
         <section class="panel panel-zones" aria-labelledby="ov-zones-h">
           <div class="panel-head">
             <h2 id="ov-zones-h" class="panel-title">Zones</h2>
-            <span class="tag tag-quiet">SIMULATED · demo data</span>
+            <span class="tag tag-quiet">SIMULATED</span>
           </div>
           <div id="ov-zones" class="zone-cards"><p class="empty">Loading shelters…</p></div>
         </section>
 
         <section class="panel panel-spot" aria-labelledby="ov-spot-h">
           <div class="panel-head">
-            <h2 id="ov-spot-h" class="panel-title">Incident spotlight</h2>
+            <h2 id="ov-spot-h" class="panel-title">Latest incident</h2>
           </div>
           <div id="ov-spotlight"><p class="empty">Loading incidents…</p></div>
         </section>
@@ -77,12 +77,8 @@
     <!-- View B: Shelters -->
     <section id="view-shelters" class="view" data-view-panel="shelters" aria-labelledby="sh-h" hidden>
       <div class="view-head">
-        <div>
-          <h1 id="sh-h" class="view-title">Shelters</h1>
-          <p class="view-sub">Capacity and report freshness. A report older than <span data-stale-hours>6</span> h
-            counts as unknown and never trips an alert.</p>
-        </div>
-        <span class="tag tag-quiet">SIMULATED · demo data</span>
+        <h1 id="sh-h" class="view-title">Shelters</h1>
+        <span class="tag tag-quiet">SIMULATED</span>
       </div>
       <div id="shelter-filters" class="filters" role="group" aria-label="Filter shelters"></div>
       <div id="shelter-grid" class="shelter-grid"><p class="empty">Loading shelters…</p></div>
@@ -91,11 +87,7 @@
     <!-- View C: Incidents -->
     <section id="view-incidents" class="view" data-view-panel="incidents" aria-labelledby="in-h" hidden>
       <div class="view-head">
-        <div>
-          <h1 id="in-h" class="view-title">Incidents</h1>
-          <p class="view-sub">An incident opens only when every shelter in a zone reports 0 free beds on a
-            cold-wave night.</p>
-        </div>
+        <h1 id="in-h" class="view-title">Incidents</h1>
       </div>
       <div class="triage">
         <div id="inc-list" class="inc-list" role="list" aria-label="Incidents"><p class="empty">Loading incidents…</p></div>
@@ -105,9 +97,8 @@
   </main>
 
   <footer class="footnote">
-    <p>Shelter names and bed counts are demo data, not real shelters. The cold-wave level is a single-point
-      approximation of the IMD criteria, not an official IMD declaration.
-      <button class="link-btn" type="button" data-open-sources>Data sources</button></p>
+    <p>Demo data, not real shelters · Cold-wave level is not an official IMD declaration ·
+      <button class="link-btn" type="button" data-open-sources>Sources</button></p>
   </footer>
 
   <nav class="bottomnav" aria-label="Views">
@@ -118,40 +109,38 @@
 
   <dialog id="sources" class="drawer" aria-labelledby="sources-h">
     <div class="drawer-head">
-      <h2 id="sources-h" class="panel-title">Where every number comes from</h2>
+      <h2 id="sources-h" class="panel-title">Data sources</h2>
       <button class="icon-btn" type="button" data-close-sources aria-label="Close">×</button>
     </div>
     <dl class="legend">
       <div>
         <dt><span class="tag tag-sage">LIVE</span></dt>
-        <dd>Tonight's minimum from the Open-Meteo forecast for central Delhi. Shown only when a reading exists.</dd>
+        <dd>Open-Meteo forecast minimum, central Delhi.</dd>
       </div>
       <div>
         <dt><span class="tag tag-dusk">DERIVED</span></dt>
-        <dd>The 1991–2020 normal for this date, computed from the ERA5 archive (±7 days around the date).</dd>
+        <dd>1991–2020 ERA5 normal for the date.</dd>
       </div>
       <div>
         <dt><span class="tag tag-quiet">SIMULATED</span></dt>
-        <dd>Shelter names, bed counts and volunteer replies are demo data, not real shelters.</dd>
+        <dd>Shelters, beds and volunteer replies: demo data.</dd>
       </div>
       <div>
         <dt><span class="tag tag-amber">STALE</span></dt>
-        <dd>A bed report older than <span data-stale-hours>6</span> hours, or a weather reading too old to use.
-          Stale data counts as unknown and never trips an alert.</dd>
+        <dd>Older than <span data-stale-hours>6</span> h. Counts as unknown; never trips.</dd>
       </div>
       <div>
         <dt><span class="tag tag-amber">DEMO MODE</span></dt>
-        <dd>Practice run: timeouts are shortened to seconds and the cold level may be forced. Incidents carry a DEMO tag.</dd>
+        <dd>Practice run: timeouts in seconds, cold level may be forced.</dd>
       </div>
       <div>
         <dt><span class="tag tag-amber">KILL SWITCH ON</span></dt>
-        <dd>Bedrock is skipped and volunteers get the fixed Hindi template.</dd>
+        <dd>Bedrock skipped; fixed Hindi template.</dd>
       </div>
     </dl>
-    <h3 class="drawer-sub">Cold-wave rule (IMD, plains)</h3>
-    <p class="drawer-text">Checked only when tonight's minimum is 10°C or less. Cold wave: a departure of −4.5°C or
-      lower, or a minimum of 4°C or less. Severe: a departure of −6.4°C or lower, or 2°C or less. This board uses one
-      grid point, so it is not an official IMD declaration.</p>
+    <h3 class="drawer-sub">Cold-wave rule (IMD plains)</h3>
+    <p class="drawer-text">Only at 10°C or below. Cold wave: departure ≤ −4.5°C or min ≤ 4°C. Severe: departure
+      ≤ −6.4°C or min ≤ 2°C. One grid point, so not an official IMD declaration.</p>
   </dialog>
 
   <script src="app.js" defer></script>

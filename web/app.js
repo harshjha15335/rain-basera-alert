@@ -34,15 +34,15 @@ const STATUS = {
 const ACTIVE = new Set(["OPEN", "DISPATCHING", "AWAITING_ACK", "ACKED", "AWAITING_DELIVERY", "DELIVERY_OVERDUE"]);
 
 const BRIEF_TEXT = {
-  BEDROCK: { text: "Brief: Bedrock Nova Lite", fallback: false },
-  TEMPLATE: { text: "Brief: Template fallback", fallback: true },
-  STATIC_SFN: { text: "Brief: Static fallback", fallback: true },
+  BEDROCK: { text: "Bedrock Nova Lite", fallback: false },
+  TEMPLATE: { text: "Template fallback", fallback: true },
+  STATIC_SFN: { text: "Static fallback", fallback: true },
 };
 
 const SOURCE = {
-  SEED: { text: "Seeded", icon: "S" },
-  BUTTON: { text: "Button report", icon: "B" },
-  VOICE: { text: "Voice report", icon: "V" },
+  SEED: { text: "Seed", icon: "S" },
+  BUTTON: { text: "Button", icon: "B" },
+  VOICE: { text: "Voice", icon: "V" },
 };
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
@@ -130,8 +130,7 @@ function ago(iso, now) {
   if (isNaN(mins)) return "–";
   if (mins < 1) return "just now";
   if (mins < 60) return mins + " min ago";
-  const h = Math.floor(mins / 60);
-  return h + " h " + (mins % 60) + " min ago";
+  return Math.floor(mins / 60) + " h ago";
 }
 
 // "DL-CENTRAL" -> "Central". The API gives Hindi zone names only; the English label is the id.
@@ -196,7 +195,7 @@ function renderKpiTemp(w) {
     put(box,
       el("p", { cls: "kpi-label", text: "Tonight's min" }),
       el("p", { cls: "temp-big no-reading", text: "no reading" }),
-      el("p", { cls: "kpi-meta", text: "No weather reading yet. Nothing can trip without one." }),
+      el("p", { cls: "kpi-meta", text: "Nothing trips without one" }),
     );
     return;
   }
@@ -219,9 +218,7 @@ function renderKpiTemp(w) {
       w.stale ? tag("STALE · never trips", "amber") : null,
     ]),
     el("div", { cls: "temp-row" }, [temp, el("span", { cls: "temp-tags" }, [pill(level.text, level.tone)])]),
-    el("p", { cls: "kpi-meta", text: noReading
-      ? "Open-Meteo returned no minimum"
-      : "Open-Meteo · fetched " + fmtClock(w.fetched_at) + " IST · morning of " + fmtDate(w.target_date, false) }),
+    el("p", { cls: "kpi-meta", text: "Open-Meteo · " + fmtClock(w.fetched_at) }),
   );
 }
 
@@ -254,11 +251,9 @@ function renderKpiDeparture(w) {
     el("p", { cls: "kpi-label" }, [el("span", { text: "Departure" }), tag("DERIVED", "dusk")]),
     el("p", { cls: "kpi-value" + (hasDep && dep < 0 ? " dusk" : hasDep ? "" : " muted") }, [
       fmtSigned(dep),
-      el("small", { text: (hasDep && dep < 0 ? " below " : hasDep && dep > 0 ? " above " : " vs ") + "normal " + fmtTemp(w ? w.normal_c : null) }),
+      el("small", { text: " normal " + fmtTemp(w ? w.normal_c : null) }),
     ]),
     hasT ? gauge(w.tmin_tonight_c) : null,
-    el("p", { cls: "kpi-meta", text: !hasDep ? "Needs tonight's reading"
-      : "Severe 2° · cold wave 4° · gate 10°" }),
   );
 }
 
@@ -267,24 +262,21 @@ function renderKpiBeds(zones, now, hours) {
   let free = 0;
   let capacity = 0;
   let unknown = 0;
-  const parts = [];
   for (const z of zones) {
     const info = zoneInfo(z, now, hours);
     free += info.free;
     capacity += info.capacity;
     unknown += info.unknown;
-    parts.push(zoneEn(z.zone_id) + " " + info.free + (info.unknown ? " (" + info.unknown + " stale)" : ""));
   }
   put(box,
     el("p", { cls: "kpi-label" }, [el("span", { text: "Beds free" }), tag("SIMULATED", "quiet")]),
     el("p", { cls: "kpi-value" + (unknown === 0 && free === 0 ? " warm" : "") }, [
       String(free),
-      el("small", { text: (unknown ? " known free" : " free") + " of " + capacity }),
+      el("small", { text: " / " + capacity }),
     ]),
     unknown
-      ? el("p", { cls: "kpi-meta amber", text: "+ " + unknown + (unknown === 1 ? " shelter" : " shelters") + " unknown (STALE > " + hours + " h)" })
+      ? el("p", { cls: "kpi-meta amber", text: "+ " + unknown + " STALE (unknown)" })
       : null,
-    el("p", { cls: "kpi-meta", text: parts.join(" · ") || "No zones configured" }),
   );
 }
 
@@ -296,13 +288,13 @@ function renderKpiDispatch(incidents) {
     el("p", { cls: "kpi-label", text: "Active dispatch" }),
     el("p", { cls: "kpi-value" + (active.length ? " warm" : "") }, [
       String(active.length),
-      el("small", { text: " active · " + incidents.length + " total" }),
+      el("small", { text: " active" }),
     ]),
     top
-      ? el("p", { cls: "kpi-meta" }, [ACTIVE.has(top.status) ? null : el("span", { text: "Last:" }), statusPill(top)])
-      : el("p", { cls: "kpi-meta", text: "No incidents yet" }),
+      ? el("p", { cls: "kpi-meta" }, [statusPill(top)])
+      : null,
     incidents.length
-      ? button("Open triage →", "link-btn", () => openIncident(top ? top.incident_id : null), "open-triage")
+      ? button("Triage →", "link-btn", () => openIncident(top ? top.incident_id : null), "open-triage")
       : null,
   );
 }
@@ -329,15 +321,13 @@ function renderOverviewZones(zones, now, hours) {
       el("div", { cls: "zone-card-head" }, [
         el("h3", { cls: "zone-name" }, [
           el("span", { text: z.zone_name_hi, lang: "hi" }),
-          el("span", { cls: "zone-en", text: zoneEn(z.zone_id) + " · " + z.zone_id }),
+          el("span", { cls: "zone-en", text: zoneEn(z.zone_id), title: z.zone_id }),
         ]),
         zoneStatus(info),
       ]),
-      el("p", { cls: "zone-summary" }, info.unknown
-        ? [el("span", null, [el("strong", { text: String(info.free) }), " known free of " + info.capacity]),
-          el("span", { text: info.unknown + " stale" })]
-        : [el("span", null, [el("strong", { text: String(info.free) }), " of " + info.capacity + " beds free"]),
-          el("span", { text: z.shelters.length + " shelters" })]),
+      el("p", { cls: "zone-summary" }, [
+        el("span", null, [el("strong", { text: String(info.free) }), " / " + info.capacity + " free"]),
+      ]),
       fillBar(info.unknown ? 0 : taken, "", info.unknown ? "Beds unknown: a report is stale"
         : (info.capacity - info.free) + " of " + info.capacity + " beds taken"),
       el("ul", { cls: "mini-rows" }, z.shelters.map((s) => {
@@ -412,7 +402,7 @@ function timeline(i) {
     s.time ? el("span", { cls: "step-time", text: fmtClock(s.time) }) : null,
   ])));
   const note = steps.some((s) => s.cls === "fail")
-    ? el("p", { cls: "timeline-note", text: "No claim = timeout, decline or undeliverable; the feed does not say which." })
+    ? el("p", { cls: "timeline-note", text: "No claim: timeout, decline or undeliverable." })
     : null;
   return [list, note];
 }
@@ -429,7 +419,7 @@ function incidentBody(i, zoneNames, detailed) {
           : el("h3", { cls: "inc-title", text: i.zone_id }),
         el("p", { cls: "inc-sub" }, [
           i.demo_mode ? tag("DEMO", "amber") : null,
-          el("span", { text: detailed ? i.incident_id + " · night of " + fmtDate(i.night_date) : "Night of " + fmtDate(i.night_date, false) }),
+          el("span", { text: "Night of " + fmtDate(i.night_date, false), title: i.incident_id }),
         ]),
       ]),
       statusPill(i),
@@ -438,8 +428,6 @@ function incidentBody(i, zoneNames, detailed) {
       ? el("ul", { cls: "facts" }, [
         ["Level", level.text],
         ["Min", fmtTemp(i.tmin_c)],
-        ["Volunteer attempt", String((Number(i.attempt) || 0) + 1)],
-        ["Opened", fmtTime(i.created_at)],
       ].map(([k, v]) => el("li", null, [el("span", { cls: "k", text: k }), el("span", { text: v })])))
       : null,
     ...timeline(i),
@@ -447,8 +435,8 @@ function incidentBody(i, zoneNames, detailed) {
     el("p", { cls: "attrib" }, [
       brief
         ? el("span", { cls: brief.fallback ? "fallback" : "", text: brief.text })
-        : el("span", { text: "Brief: not written yet" }),
-      el("span", { text: "Updated " + fmtTime(i.updated_at) }),
+        : el("span", { text: "No brief yet" }),
+      el("span", { text: fmtClock(i.updated_at) }),
     ]),
   ];
 }
@@ -458,15 +446,14 @@ function renderSpotlight(incidents, zoneNames) {
   const top = spotlight(incidents);
   if (!top) {
     put(box, el("p", { cls: "empty" }, [
-      el("strong", { text: "No incidents." }),
-      "An incident opens only when every shelter in a zone reports 0 free beds on a cold-wave night.",
+      el("strong", { text: "No incidents" }),
     ]));
     return;
   }
   put(box,
     ...incidentBody(top, zoneNames, false),
     el("p", { cls: "spot-actions" }, [
-      button("View all incidents (" + incidents.length + ") →", "btn", () => openIncident(top.incident_id), "view-all"),
+      button("All incidents (" + incidents.length + ") →", "btn", () => openIncident(top.incident_id), "view-all"),
     ]),
   );
 }
@@ -490,7 +477,6 @@ function renderShelters(zones, now, hours) {
       attrs: { type: "button", "aria-pressed": String(state.filter === f.id) },
     }, [
       f.en ? el("span", { text: f.label, lang: "hi" }) : f.label,
-      f.en ? " (" + f.en + ")" : null,
       el("span", { cls: "n", text: String(f.n) }),
     ]);
     b.addEventListener("click", () => {
@@ -507,8 +493,8 @@ function renderShelters(zones, now, hours) {
   const grid = document.getElementById("shelter-grid");
   if (!shown.length) {
     put(grid, el("p", { cls: "empty", text: state.filter === "stale"
-      ? "No stale reports: every shelter reported within " + hours + " h."
-      : "No shelters configured." }));
+      ? "No stale reports"
+      : "No shelters" }));
     return;
   }
   put(grid, ...shown.map(({ s, z, info }) => {
@@ -518,13 +504,12 @@ function renderShelters(zones, now, hours) {
       el("div", { cls: "shelter-card-head" }, [
         el("h3", { cls: "shelter-name" }, [
           s.name,
-          el("span", { cls: "shelter-zone" }, [el("span", { text: z.zone_name_hi, lang: "hi" }), " · " + zoneEn(z.zone_id)]),
+          el("span", { cls: "shelter-zone", text: z.zone_name_hi, lang: "hi" }),
         ]),
-        tag("SIMULATED", "quiet"),
       ]),
       info.known
         ? el("p", { cls: "shelter-big" }, [String(s.free_beds), el("span", { cls: "of", text: " / " + s.capacity + " free" })])
-        : el("p", { cls: "shelter-big unknown", text: "No report · " + s.capacity + " beds" }),
+        : el("p", { cls: "shelter-big unknown", text: "No report" }),
       fillBar(taken, info.stale ? "bar-stale" : "", info.known
         ? (s.capacity - s.free_beds) + " of " + s.capacity + " beds taken" + (info.stale ? " (stale)" : "")
         : "No bed report"),
@@ -544,8 +529,7 @@ function renderIncidents(incidents, zoneNames) {
   const detail = document.getElementById("inc-detail");
   if (!incidents.length) {
     put(list, el("p", { cls: "empty" }, [
-      el("strong", { text: "No incidents." }),
-      "Nothing has tripped yet.",
+      el("strong", { text: "No incidents" }),
     ]));
     put(detail);
     return;
@@ -566,7 +550,7 @@ function renderIncidents(incidents, zoneNames) {
         ? el("span", { cls: "inc-item-title", text: zoneName, lang: "hi" })
         : el("span", { cls: "inc-item-title", text: i.zone_id }),
       statusPill(i),
-      el("span", { cls: "inc-item-sub", text: (i.demo_mode ? "DEMO · " : "") + i.incident_id + " · night of " + fmtDate(i.night_date) }),
+      el("span", { cls: "inc-item-sub", text: (i.demo_mode ? "DEMO · " : "") + fmtDate(i.night_date, false), title: i.incident_id }),
     ]);
     item.addEventListener("click", () => {
       state.incident = i.incident_id;
@@ -641,24 +625,21 @@ function renderAll() {
   }
 }
 
-// The long words hide on phones, leaving "12:23 pm" or "Offline" in the pill.
-function setConn(lead, main, tail, offline) {
+function setConn(text, title, offline) {
   const conn = document.getElementById("conn");
-  put(conn, el("span", { cls: "hide-sm", text: lead }), main, el("span", { cls: "hide-sm", text: tail }));
-  conn.title = lead + main + tail;
+  conn.textContent = text;
+  conn.parentElement.title = title;
   conn.parentElement.classList.toggle("offline", offline);
   document.getElementById("conn-dot").className = "dot " + (offline ? "dot-amber" : "dot-live");
 }
 
 function showUnreachable() {
   const msg = () => el("p", { cls: "empty" }, [
-    el("strong", { text: "Waiting for the status API." }),
-    "The app retries every 10 seconds.",
+    el("strong", { text: "Status API not answering" }),
   ]);
   put(document.getElementById("kpi-temp"),
     el("p", { cls: "kpi-label", text: "Tonight's min" }),
     el("p", { cls: "temp-big no-reading", text: "no reading" }),
-    el("p", { cls: "kpi-meta", text: "The status API is not answering." }),
   );
   for (const id of ["kpi-dep", "kpi-beds", "kpi-dispatch", "inc-detail"]) put(document.getElementById(id));
   for (const id of ["ov-zones", "ov-spotlight", "shelter-grid", "inc-list"]) put(document.getElementById(id), msg());
@@ -672,11 +653,10 @@ async function poll() {
     state.data = data;
     state.lastOk = new Date();
     renderAll();
-    setConn("Updated ", fmtClock(data.generated_at), " IST · 10s", false);
+    setConn(fmtClock(data.generated_at), "Updated " + fmtTime(data.generated_at) + " · refreshes every 10 s", false);
   } catch (err) {
     if (!state.lastOk) showUnreachable();
-    const since = state.lastOk ? " · showing " + fmtClock(state.lastOk.toISOString()) + " IST" : "";
-    setConn("", "Offline", " (" + err.message + ")" + since, true);
+    setConn("Offline", "Cannot reach /api/status (" + err.message + ")", true);
   } finally {
     setTimeout(poll, POLL_MS);
   }
