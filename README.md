@@ -217,5 +217,6 @@ submission/          writeup and video script
 | [Open-Meteo](https://open-meteo.com/) | forecast and ERA5 archive data | data CC BY 4.0 |
 | ERA5 (Copernicus Climate Change Service, Hersbach et al. 2020) | reanalysis behind the normals | Copernicus licence |
 | pytest, moto, ruff, cfn-lint, jsonschema, PyYAML | development and CI only | MIT / Apache-2.0 / MIT-0 |
+| Logo | generated with Google Gemini; `web/favicon.svg` redrawn from it | project's own |
 
 Project code: MIT, see [LICENSE](LICENSE).
