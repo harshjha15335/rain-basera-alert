@@ -61,4 +61,5 @@ The cold-wave level is a single-point approximation of the IMD criteria, not an 
 ## AI tools used
 
 - **Claude (Claude Code):** architecture blueprint, code generation, tests and documentation.
-- **Google Gemini:** generated the logo image; the board's SVG icon was redrawn from it.
+- **Google Gemini:** generated the logo image, the demo video's script draft and its poster photos; the board's SVG icon was redrawn from it.
+- **Piper TTS** (open source, run locally; voice `en_US-joe-medium`, CC0): the demo video's English voiceover.
