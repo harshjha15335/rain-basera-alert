@@ -107,7 +107,7 @@ These need you in the AWS console or your inbox; no script can do them.
 1. **Bedrock model access (ap-south-1).** Bedrock console, Region Asia Pacific (Mumbai), Model access:
    make sure Amazon Nova Lite is available to the account. If the page says access is granted
    automatically, nothing to do. Proof after a dispatch: the board shows `Brief: BEDROCK (Nova Lite)`.
-   If it shows `Brief: TEMPLATE (fallback)`, the DispatchBriefFn log line `brief_fallback` gives the
+   If an incident shows `Template fallback`, the DispatchBriefFn log line `brief_fallback` gives the
    reason, e.g. `bedrock_error:AccessDeniedException`.
 2. **Alarm email confirmation.** The stack subscribes `BudgetAlertEmail` to the alarm SNS topic. AWS
    sends "AWS Notification - Subscription Confirmation"; click the link or the two alarms
@@ -136,10 +136,21 @@ python scripts/seed_shelters.py --reset --staff-chat-id "SH#DL-CENTRAL-03=STAFF_
 ```powershell
 python scripts/demo_trip.py
 ```
-Turns on demo mode (15 s ack timeout, 45 s delivery timeout, red DEMO MODE ribbon) and forces
+Turns on demo mode (15 s ack timeout, 45 s delivery timeout, amber DEMO MODE ribbon) and forces
 SEVERE on DL-CENTRAL while keeping the real LIVE temperature. The dispatch is marked `DEMO_FORCED`.
 
-For the "TEMPLATE fallback" beat (a second incident whose brief comes from the fixed template):
+For the stale-report beat (a full zone with one report older than 6 h must not trip):
+
+```powershell
+python scripts/seed_shelters.py --full DL-SOUTH --stale "SH#DL-SOUTH-02"
+```
+```powershell
+python scripts/demo_trip.py
+```
+DL-CENTRAL is deduplicated and DL-SOUTH does not trip: the board shows "Beds unknown" and the
+Shelters view's "Stale only" filter shows the card with `STALE > 6 h`.
+
+For the "Template fallback" beat (a second incident whose brief comes from the fixed template):
 
 ```powershell
 python scripts/kill_switch.py on
@@ -151,7 +162,7 @@ python scripts/seed_shelters.py --full DL-SOUTH
 python scripts/demo_trip.py
 ```
 DL-CENTRAL is deduplicated (one incident per zone per night); DL-SOUTH trips with
-`Brief: TEMPLATE (fallback)`.
+`Template fallback` (Incidents view).
 
 ## 6. After recording
 
